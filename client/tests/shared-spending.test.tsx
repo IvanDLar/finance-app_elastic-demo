@@ -4,6 +4,7 @@ import SharedSpaces, { NotificationBell } from '../app/Components/SharedSpaces';
 import { apiFetch } from '../app/telemetry';
 
 vi.mock('../app/telemetry', () => ({ apiFetch: vi.fn() }));
+vi.mock('../app/Components/SharedActivity', () => ({ default: () => null }));
 
 const api = vi.mocked(apiFetch);
 const users = [
@@ -31,7 +32,7 @@ test('an uncertain create result can be retried without duplicating the space', 
     }
     return keys.length ? [space] : [];
   });
-  render(<SharedSpaces userId="alex" users={users} onExit={vi.fn()} />);
+  render(<SharedSpaces userId="alex" users={users} onExit={vi.fn()} onAdd={vi.fn()} onEdit={vi.fn()} />);
   fireEvent.change(screen.getByLabelText('Create a space'), { target: { value: 'Home' } });
   const submit = screen.getByRole('button', { name: 'Create' });
   fireEvent.click(submit);
@@ -45,7 +46,7 @@ test('an uncertain create result can be retried without duplicating the space', 
 
 test('switching spaces clears the invite address and prior-history confirmation', async () => {
   api.mockResolvedValue([space, { ...space, id: 'trip', name: 'Trip' }]);
-  render(<SharedSpaces userId="alex" users={users} onExit={vi.fn()} />);
+  render(<SharedSpaces userId="alex" users={users} onExit={vi.fn()} onAdd={vi.fn()} onEdit={vi.fn()} />);
   fireEvent.click(await screen.findByRole('button', { name: /Home/ }));
   fireEvent.change(screen.getByLabelText('Email address'), { target: { value: users[1].email } });
   fireEvent.click(screen.getByRole('checkbox'));
@@ -78,4 +79,22 @@ test('reading an invitation keeps its actions available until acceptance', async
   fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
   await waitFor(() => expect(screen.queryByText('Decline')).toBeNull());
   expect(accepted).toBe(true);
+});
+
+test('a comment alert opens the matching space and transaction after marking it read', async () => {
+  const open = vi.fn();
+  api.mockResolvedValue({
+    unread_count: 1,
+    items: [{
+      id: 'notice', kind: 'comment', actor_id: 'alex', space_name: 'Home',
+      space_id: 'home', transaction_id: 'receipt', read_at: null,
+    }],
+  });
+  render(<NotificationBell userId="blair" users={users} onOpenComment={open} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Notifications, 1 unread' }));
+  fireEvent.click(await screen.findByRole('button', { name: /Alex.*Home/i }));
+  await waitFor(() => expect(open).toHaveBeenCalledWith('home', 'receipt'));
+  expect(api.mock.calls.some(([path, init]) =>
+    path === '/notifications/notice/read' && init?.method === 'POST')).toBe(true);
+  expect(screen.queryByRole('button', { name: 'Close notifications' })).toBeNull();
 });

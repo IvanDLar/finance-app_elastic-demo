@@ -70,9 +70,18 @@ open the notification bell to accept or decline. Alex can cancel a pending
 invitation. Acceptance gives Blair access to the full space history and fixes
 the membership at two people. Each account can join multiple spaces.
 
+Add a transaction from the space or select its name in the personal
+transaction form. Only the chosen dashboard includes the new entry in its
+history and totals. Each member can edit or delete entries they created.
+Both can add notes to any shared entry. The other member receives a bell
+notification linked to the conversation. Notes added before someone joins
+stay in the thread without sending a retroactive alert.
+
 The gateway validates `X-Demo-User-ID` against the demo directory and resolves
 invitation emails there. Anyone using the simulation can select either identity.
-Use synthetic data. Money owns the spaces, invitations and persistent bell entries.
+Use synthetic data. Money owns spaces, invitations, shared transactions,
+comments and persistent bell entries. The shared tables are separate from
+the private transaction API and its Elasticsearch outbox.
 Existing database volumes are upgraded when Users and Money start.
 
 | Gateway route | Purpose |
@@ -82,8 +91,18 @@ Existing database volumes are upgraded when Users and Money start.
 | `POST /api/shared-spaces/{id}/invitations` | Invite an existing account using `email` and a UUID `request_id` |
 | `POST /api/invitations/{id}/{accept\|decline\|cancel}` | Resolve a pending invitation |
 | `GET /api/notifications`, `POST /api/notifications/{id}/read` | List the selected account's notifications or mark one read |
+| `GET`, `POST /api/shared-spaces/{id}/transactions` | List or create transactions in a space |
+| `GET`, `PATCH`, `DELETE /api/shared-spaces/{id}/transactions/{tx}` | Read a transaction or change your own |
+| `GET`, `POST /api/shared-spaces/{id}/transactions/{tx}/comments` | Read the thread or add a plain-text `body` of up to 2,000 characters |
 
-Run `python3 tests/shared_spending.py` with Go 1.24 and Docker available.
+Use the private transaction fields for shared creates and updates, omitting
+`user_id`. Money assigns authorship from the selected demo identity. Include
+a UUID `request_id` when creating a transaction or comment and reuse it for
+retries of the same submission. Deleting a transaction removes its comments
+and related bell notifications.
+
+Run `npm test` from `client/` for React component and telemetry checks.
+From the repository root, run `python3 tests/shared_spending.py` with Go 1.24 and Docker available.
 The suite builds the three services and launches a disposable PostgreSQL
 container. Repeat with `TEST_EXISTING_VOLUME=1` to test the private-only
 schema upgrade. The suite points telemetry and analytics to a closed local

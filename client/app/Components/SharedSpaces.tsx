@@ -2,7 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import NotificationsNoneIcon from "@mui/icons-material/NotificationsNone";
-import { apiFetch } from "../telemetry";
+import { sharedCall as call } from "./sharedApi";
+import { sharedRequestId } from "./sharedApi";
+import type { SharedTransaction } from "./sharedApi";
+import SharedActivity from "./SharedActivity";
 import "./shared-spaces.css";
 
 export type SharedSpace = {
@@ -25,32 +28,26 @@ type Notice = {
   created_at: string;
 };
 type User = { id: string; display_name: string; email: string };
-type Props = { userId: string; users: User[]; onExit: () => void };
-const call = (
-  user: string,
-  path: string,
-  init: RequestInit = {},
-  operation = "shared-spaces.request",
-) =>
-  apiFetch(
-    path,
-    {
-      ...init,
-      headers: {
-        ...Object.fromEntries(new Headers(init.headers).entries()),
-        "X-Demo-User-ID": user,
-      },
-    },
-    operation,
-  );
-const requestId = () => crypto.randomUUID();
+type Props = {
+  userId: string;
+  users: User[];
+  onExit: () => void;
+  initialSpaceId?: string | null;
+  initialTransactionId?: string | null;
+  onAdd: (spaceId: string) => void;
+  onEdit: (transaction: SharedTransaction, spaceId: string) => void;
+  onSpacesChange?: (spaces: SharedSpace[]) => void;
+};
+const requestId = sharedRequestId;
 
 export function NotificationBell({
   userId,
   users,
+  onOpenComment,
 }: {
   userId: string;
   users: User[];
+  onOpenComment?: (spaceId: string, transactionId: string) => void;
 }) {
   const [items, setItems] = useState<Notice[]>([]);
   const [count, setCount] = useState(0);
@@ -135,6 +132,14 @@ export function NotificationBell({
       readPending.current.delete(n.id);
     }
   }
+  async function openNotice(n: Notice) {
+    const s = session.current;
+    await read(n);
+    if (s === session.current && n.kind === "comment" && n.transaction_id) {
+      setOpen(false);
+      onOpenComment?.(n.space_id, n.transaction_id);
+    }
+  }
   const actor = (id: string) =>
     users.find((u) => u.id === id)?.display_name || "A member";
   return (
@@ -183,17 +188,17 @@ export function NotificationBell({
                 <button
                   type="button"
                   className="notification-copy"
-                  onClick={() => void read(n)}
+                  onClick={() => void openNotice(n)}
                 >
                   <strong>
                     {n.kind === "invitation"
                       ? `Invitation to ${n.space_name}`
-                      : `${actor(n.actor_id)} updated ${n.space_name}`}
+                      : `${actor(n.actor_id)} added a note in ${n.space_name}`}
                   </strong>
                   <small>
                     {n.kind === "invitation"
                       ? `${actor(n.actor_id)} invited you to share this space.`
-                      : "There is new activity in this shared space."}
+                      : "Open the transaction and its notes."}
                   </small>
                 </button>
                 {n.kind === "invitation" && n.invitation_id && (
@@ -230,9 +235,19 @@ export function NotificationBell({
   );
 }
 
-export default function SharedSpaces({ userId, users, onExit }: Props) {
+export default function SharedSpaces({
+  userId,
+  users,
+  onExit,
+  initialSpaceId,
+  initialTransactionId,
+  onAdd,
+  onEdit,
+  onSpacesChange,
+}: Props) {
   const [spaces, setSpaces] = useState<SharedSpace[]>([]);
   const [selected, setSelected] = useState<SharedSpace | null>(null);
+  const [deepLinkTransaction, setDeepLinkTransaction] = useState(initialTransactionId || null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [disclosure, setDisclosure] = useState(false);
@@ -241,6 +256,7 @@ export default function SharedSpaces({ userId, users, onExit }: Props) {
   const fetchSeq = useRef(0);
   const session = useRef(0);
   const selectionSeq = useRef(0);
+  const initialSpaceChecked = useRef(false);
   const createAttempt = useRef<{ payload: string; id: string } | null>(null);
   const inviteAttempt = useRef<{ payload: string; id: string } | null>(null);
   const load = useCallback(async () => {
@@ -255,18 +271,29 @@ export default function SharedSpaces({ userId, users, onExit }: Props) {
       );
       if (s !== session.current || f !== fetchSeq.current) return;
       setSpaces(spacesData || []);
-      setSelected((old) =>
-        old && spacesData?.some((x: SharedSpace) => x.id === old.id)
-          ? spacesData.find((x: SharedSpace) => x.id === old.id)
-          : null,
-      );
+      onSpacesChange?.(spacesData || []);
+      if (initialSpaceId && !initialSpaceChecked.current) {
+        initialSpaceChecked.current = true;
+        if (!spacesData?.some((x: SharedSpace) => x.id === initialSpaceId))
+          setError("This shared space is no longer available.");
+      }
+      setSelected((old) => {
+        const preferred = initialSpaceId
+          ? spacesData?.find((x: SharedSpace) => x.id === initialSpaceId)
+          : null;
+        return (
+          (old && spacesData?.some((x: SharedSpace) => x.id === old.id)
+            ? spacesData.find((x: SharedSpace) => x.id === old.id)
+            : preferred || (initialSpaceId ? null : spacesData?.[0]) || null)
+        );
+      });
     } catch (e) {
       if (s === session.current && f === fetchSeq.current)
         setError(
           e instanceof Error ? e.message : "Unable to load shared spaces",
         );
     }
-  }, [userId]);
+  }, [userId, initialSpaceId, onSpacesChange]);
   useEffect(() => {
     session.current++;
     fetchSeq.current++;
@@ -315,6 +342,9 @@ export default function SharedSpaces({ userId, users, onExit }: Props) {
       if (s === session.current) {
         createAttempt.current = null;
         setName("");
+        const updated = [created as SharedSpace, ...spaces.filter((space) => space.id !== created.id)];
+        setSpaces(updated);
+        onSpacesChange?.(updated);
         await load();
         if (s === session.current && selection === selectionSeq.current) {
           inviteAttempt.current = null;
@@ -422,6 +452,8 @@ export default function SharedSpaces({ userId, users, onExit }: Props) {
                   aria-pressed={selected?.id === s.id}
                   onClick={() => {
                     selectionSeq.current++;
+                    setError("");
+                    setDeepLinkTransaction(null);
                     inviteAttempt.current = null;
                     setEmail("");
                     setDisclosure(false);
@@ -564,13 +596,15 @@ export default function SharedSpaces({ userId, users, onExit }: Props) {
                     </form>
                   )}
               </section>
-              <section className="shared-empty">
-                <h3>Your shared activity starts here</h3>
-                <p>
-                  Transactions and conversations for this space will appear here
-                  once available.
-                </p>
-              </section>
+              <SharedActivity
+                key={`${selected.id}:${initialTransactionId || ""}`}
+                userId={userId}
+                space={selected}
+                users={users}
+                initialTransactionId={selected.id === initialSpaceId ? deepLinkTransaction : null}
+                onAdd={onAdd}
+                onEdit={onEdit}
+              />
             </>
           ) : (
             <section className="shared-welcome">

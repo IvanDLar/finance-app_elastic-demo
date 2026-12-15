@@ -19,7 +19,7 @@ export function TransactionAmount({ transaction }: { transaction: TransactionRec
   return <span className={`transaction-amount ${amount < 0 ? 'expense' : 'income'}`}>{amount < 0 ? '−' : '+'}{formatted}</span>;
 }
 
-export function TransactionCards({ transactions, onSelect }: { transactions: TransactionRecord[]; onSelect: (transaction: TransactionRecord) => void }) {
+export function TransactionCards({ transactions, onSelect, subtitleFor }: { transactions: TransactionRecord[]; onSelect: (transaction: TransactionRecord) => void; subtitleFor?: (transaction: TransactionRecord) => string }) {
   const groups = new Map<string, TransactionRecord[]>();
   [...transactions].sort((a, b) => b.transaction_date.localeCompare(a.transaction_date)).forEach(transaction => {
     const date = transaction.transaction_date.slice(0, 10);
@@ -28,7 +28,7 @@ export function TransactionCards({ transactions, onSelect }: { transactions: Tra
   return <div className="transaction-groups">{Array.from(groups, ([date, items]) => <section key={date} className="transaction-group">
     <h3 className="transaction-date">{new Intl.DateTimeFormat('en-US', { weekday:'long', month:'short', day:'numeric', timeZone:'UTC' }).format(new Date(`${date}T00:00:00Z`))}</h3>
     {items.map(transaction => <button type="button" className="transaction-card" key={transaction.id} onClick={() => onSelect(transaction)} aria-label={`View transaction ${transaction.description}`}>
-      <TransactionIcon category={transaction.category} /><span className="transaction-card-title">{transaction.description}</span><TransactionAmount transaction={transaction} />
+      <TransactionIcon category={transaction.category} /><span className="transaction-card-title">{transaction.description}{subtitleFor && <small className="transaction-card-subtitle">{subtitleFor(transaction)}</small>}</span><TransactionAmount transaction={transaction} />
     </button>)}
   </section>)}</div>;
 }

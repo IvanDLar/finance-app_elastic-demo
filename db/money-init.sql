@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS shared_request_keys (
   request_id UUID NOT NULL,
   operation TEXT NOT NULL,
   resource_id UUID NOT NULL,
+  payload_hash TEXT NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (actor_id, request_id)
 );
@@ -59,3 +60,37 @@ CREATE TABLE IF NOT EXISTS shared_notifications (
 );
 CREATE INDEX IF NOT EXISTS shared_notifications_recipient_created_idx
   ON shared_notifications(recipient_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS shared_transactions (
+  id UUID PRIMARY KEY,
+  space_id UUID NOT NULL REFERENCES shared_spaces(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL,
+  description TEXT NOT NULL,
+  payee TEXT NOT NULL DEFAULT '',
+  amount NUMERIC(14, 2) NOT NULL,
+  currency CHAR(3) NOT NULL DEFAULT 'USD',
+  category TEXT NOT NULL DEFAULT 'general',
+  transaction_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS shared_transactions_space_date_idx
+  ON shared_transactions(space_id, transaction_date DESC, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS shared_comments (
+  id UUID PRIMARY KEY,
+  space_id UUID NOT NULL REFERENCES shared_spaces(id) ON DELETE CASCADE,
+  transaction_id UUID NOT NULL REFERENCES shared_transactions(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL,
+  body TEXT NOT NULL CHECK (char_length(body) BETWEEN 1 AND 2000),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS shared_comments_transaction_created_idx
+  ON shared_comments(transaction_id, created_at, id);
+
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'shared_notifications_transaction_fk') THEN
+    ALTER TABLE shared_notifications ADD CONSTRAINT shared_notifications_transaction_fk
+      FOREIGN KEY (transaction_id) REFERENCES shared_transactions(id) ON DELETE CASCADE;
+  END IF;
+END $$;

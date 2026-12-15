@@ -1,6 +1,6 @@
 # Finance frontend integration specification
 
-Source: IvanDLar/finance-app, commit `42e54cf58bade9e83749f73d454e3c0c75c62cd3` (Next.js 15 App Router). Preserve its look, navigation, dashboard, transaction form, category picker, responsive layout, profile and login experience. Its account selection is a visual placeholder, not an implemented account service; clearly indicate it is unavailable rather than fabricating data. No new loans, accounts or budget service is implied by the existing working features.
+Source: IvanDLar/finance-app, commit `42e54cf58bade9e83749f73d454e3c0c75c62cd3` (Next.js 15 App Router). Preserve its look, navigation, dashboard, transaction form, category picker, responsive layout, profile and login experience. The transaction form uses the selected user's personal dashboard and shared spaces as destinations.
 
 ## Runtime and identity
 
@@ -12,7 +12,14 @@ Source: IvanDLar/finance-app, commit `42e54cf58bade9e83749f73d454e3c0c75c62cd3` 
 
 - Keep title, payee, category, date, income/expense and amount in create form; preserve payee by adding a backwards-compatible optional `payee` string across gateway, Money API and database. Existing DB volumes must be migrated idempotently, no destructive reset. Ensure Money list/get/create/update responses and Elasticsearch projection include payee. Legacy calls that omit payee remain valid.
 - Map title to `description`, numeric amount to signed decimal string (positive income, negative expense), date to `transaction_date`, and use USD as current UI default. Map API UUID IDs unchanged. Load the selected user's transactions; derive month totals, counts, lists and expense categories from those records. Avoid mixing user data. Category fallback must not break the chart.
-- Support transaction create, delete and update (existing simulation functionality) with persistent database state, loading, empty and error states. Updates preserve all fields and explicitly submit `user_id`.
+- Support transaction create, delete and update with persistent database state, loading, empty and error states. Private updates explicitly submit `user_id`.
+
+## Shared Spending
+
+- Let a creator invite one other account by email. Show the full-history disclosure before sending. The recipient can read, accept or decline in the bell. The owner can cancel a pending invite. Once joined, both people see the same space history.
+- Default a new transaction to the current dashboard. Let either person choose another destination when adding an entry. Keep each entry in one dashboard. Preserve the destination and author when editing. In shared views show the author and expose edit and delete only to that person.
+- Show each transaction’s notes to both participants. Post a bell alert to the other current member for each note. Opening it marks it read and opens the thread. Refresh when the window regains focus and every 15 seconds while visible.
+- Use `X-Demo-User-ID` for the selected demo identity on the [shared endpoints](../README.md#shared-spending). Send the same UUID on retries of an unchanged creation request. Reset drafts and ignore stale responses when switching contexts.
 
 ## Observability
 

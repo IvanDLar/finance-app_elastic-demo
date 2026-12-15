@@ -16,7 +16,7 @@ flowchart LR
     Kafka -->|"consumer group"| Payments["payments<br/>Go"]
     Gateway -->|"catalog, status, cancellation"| Payments
     Users --> UsersDB[("users-db<br/>PostgreSQL")]
-    Money --> MoneyDB[("money-db<br/>PostgreSQL<br/>transactions + analytics outbox")]
+    Money --> MoneyDB[("money-db<br/>PostgreSQL<br/>private transactions + analytics outbox<br/>shared spaces, transactions, notes and notifications")]
     Payments --> PaymentsDB[("payments-db<br/>PostgreSQL<br/>orders + subscriptions")]
     Payments -->|"HTTP :8084"| MockStripe["mock-stripe<br/>separate simulated provider"]
     Money -->|"Analytics documents<br/>finance-transactions"| Analytics["Elasticsearch<br/>local by default; configurable"]
@@ -30,6 +30,12 @@ the message; the client polls for the final result. Money is the source of truth
 database-backed outbox drives the denormalized Elasticsearch index. The
 payment provider is a local simulation: it does not connect to Stripe or
 process real payments. Each domain service owns its own database.
+
+For Shared Spending, the gateway validates the selected demo user through Users
+and resolves the invitee's email to an ID. Money checks membership and authorship,
+stores invitations and notes together with their bell notifications in PostgreSQL,
+and limits its Elasticsearch outbox to private transactions. The web client polls
+the gateway for updates while visible.
 
 `kafka-init` creates or verifies the three-partition `payment-requests` topic
 before the gateway and payment consumer start. Checkout messages use the

@@ -82,7 +82,7 @@ class SharedSpending(unittest.TestCase):
         stack = ExitStack()
         cls.addClassCleanup(stack.close)
         binaries = Path(stack.enter_context(tempfile.TemporaryDirectory()))
-        subprocess.run(["go", "build", "-o", str(binaries) + "/", "./cmd/users",
+        subprocess.run(["go", "build", "-buildvcs=false", "-o", str(binaries) + "/", "./cmd/users",
                         "./cmd/money", "./cmd/external"], cwd=ROOT / "services", check=True)
         cls.container = docker("run", "--rm", "-d", "-p", "127.0.0.1::5432",
                                "-e", "POSTGRES_PASSWORD=demo", "postgres:16-alpine")
@@ -184,6 +184,90 @@ class SharedSpending(unittest.TestCase):
         self.assertEqual(A, self.request(B, space)["owner_id"])
         self.request(A, invite, "POST", {"email": "casey@example.test", "request_id": key()}, (409,))
         self.request(C, space, expected=(404,))
+
+    def test_shared_transactions_and_comments(self):
+        space = self.create(A, "/shared-spaces", name="Family")
+        base = "/shared-spaces/" + space["id"]
+        transactions = base + "/transactions"
+        fields = {"description": "Groceries", "amount": "-24.90", "currency": "USD",
+                  "category": "Groceries", "transaction_date": "2026-12-06", "payee": "Market"}
+        create_id = key()
+        row = self.create(A, transactions, **fields, request_id=create_id)
+        self.assertEqual(A, row["user_id"])
+        self.assertEqual(row["id"], self.create(A, transactions, **fields, request_id=create_id)["id"])
+        self.request(A, transactions, "POST", dict(fields, amount="-25", request_id=create_id), (409,))
+        target = transactions + "/" + row["id"]
+        thread = target + "/comments"
+        self.create(A, thread, body="Receipt saved")
+        self.assertFalse(self.request(B, "/notifications")["items"])
+        self.request(B, transactions, expected=(404,))
+        self.request(B, thread, expected=(404,))
+        invitation = self.create(A, base + "/invitations", email="blair@example.test")
+        self.request(B, target, expected=(404,))
+        self.request(B, "/invitations/" + invitation["id"] + "/accept", "POST")
+        self.assertEqual("Receipt saved", self.request(B, thread)[0]["body"])
+        self.assertFalse(self.request(B, "/notifications")["items"])
+        self.assertEqual([row["id"]], [r["id"] for r in self.request(B, transactions)])
+        self.request(B, target, "PATCH", fields, (403,))
+        self.request(B, target, "DELETE", expected=(403,))
+        self.request(C, target, expected=(404,))
+        self.request(C, thread, "POST", {"body": "No access", "request_id": key()}, (404,))
+        self.request(B, transactions, "POST", dict(fields, user_id=A, request_id=key()), (400,))
+        self.request(A, target, "PATCH", dict(fields, user_id=B), (400,))
+        self.request(A, target, "PATCH", dict(fields, amount="-25.00"))
+        self.assertEqual("-25.00", self.request(B, target)["amount"])
+        self.assertEqual(row["id"], self.create(A, transactions, **fields, request_id=create_id)["id"])
+        self.assertEqual("-25.00", self.request(A, target)["amount"])
+        second = self.create(B, transactions, **dict(fields, description="Trip", currency="MXN"))
+        second_target = transactions + "/" + second["id"]
+        self.request(A, second_target, "DELETE", expected=(403,))
+        self.request(A, second_target, "PATCH", fields, (403,))
+        self.request(B, second_target, "PATCH", fields)
+        self.request(B, second_target, "DELETE", expected=(204,))
+
+        other = self.create(A, "/shared-spaces", name="Different space")
+        wrong_target = "/shared-spaces/" + other["id"] + "/transactions/" + row["id"]
+        self.request(A, wrong_target, expected=(404,))
+        self.request(A, wrong_target + "/comments", expected=(404,))
+        for actor in (A, B):
+            private = self.request(None, "/transactions?user_id=" + actor)
+            self.assertNotIn(row["id"], [entry["id"] for entry in private])
+        private_path = "/transactions/" + row["id"]
+        self.request(None, private_path, expected=(404,))
+        self.request(None, private_path, "PATCH", dict(fields, user_id=A), (404,))
+        self.request(None, private_path, "DELETE", expected=(404,))
+        self.assertEqual("0", self.sql("money", "SELECT count(*) FROM analytics_outbox "
+                                      f"WHERE transaction_id = '{row['id']}'"))
+
+        for text in (" ", "x" * 2001):
+            self.request(B, thread, "POST", {"body": text, "request_id": key()}, (400,))
+        comment_id = key()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            comments = list(pool.map(lambda _: self.create(
+                B, thread, body="What did we buy?", request_id=comment_id
+            ), range(2)))
+        self.assertEqual(comments[0]["id"], comments[1]["id"])
+        self.request(B, thread, "POST", {"body": "Changed question", "request_id": comment_id}, (409,))
+        self.assertEqual(2, len(self.request(A, thread)))
+        inbox = self.request(A, "/notifications")
+        self.assertEqual(1, inbox["unread_count"])
+        alert = inbox["items"][0]
+        self.assertEqual(("comment", B, row["id"], space["id"]),
+                         (alert["kind"], alert["actor_id"], alert["transaction_id"], alert["space_id"]))
+        self.assertFalse(self.request(B, "/notifications")["items"])
+        self.request(A, "/notifications/" + alert["id"] + "/read", "POST", expected=(204,))
+        self.assertEqual(0, self.request(A, "/notifications")["unread_count"])
+        self.create(A, thread, body="Household items")
+        self.assertEqual(1, self.request(B, "/notifications")["unread_count"])
+        self.request(A, target, "DELETE", expected=(204,))
+        self.request(A, transactions, "POST", dict(fields, request_id=create_id), (404,))
+        self.assertFalse(self.request(B, transactions))
+        self.assertEqual("0", self.sql("money", "SELECT count(*) FROM shared_comments "
+                                      f"WHERE transaction_id = '{row['id']}'"))
+        self.request(B, thread, expected=(404,))
+        self.request(B, target, expected=(404,))
+        for actor in (A, B):
+            self.assertFalse(self.request(actor, "/notifications")["items"])
 
     def test_simultaneous_decisions(self):
         space = "/shared-spaces/" + self.create(A, "/shared-spaces", name="Race")["id"]

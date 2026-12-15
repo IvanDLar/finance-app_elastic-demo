@@ -36,6 +36,13 @@ func (a *application) registerSharedRoutes(mux *http.ServeMux) {
 		"POST /api/shared-spaces",
 		"GET /api/shared-spaces/{spaceID}",
 		"POST /api/shared-spaces/{spaceID}/invitations",
+		"GET /api/shared-spaces/{spaceID}/transactions",
+		"POST /api/shared-spaces/{spaceID}/transactions",
+		"GET /api/shared-spaces/{spaceID}/transactions/{transactionID}",
+		"PATCH /api/shared-spaces/{spaceID}/transactions/{transactionID}",
+		"DELETE /api/shared-spaces/{spaceID}/transactions/{transactionID}",
+		"GET /api/shared-spaces/{spaceID}/transactions/{transactionID}/comments",
+		"POST /api/shared-spaces/{spaceID}/transactions/{transactionID}/comments",
 		"POST /api/invitations/{invitationID}/accept",
 		"POST /api/invitations/{invitationID}/decline",
 		"POST /api/invitations/{invitationID}/cancel",
@@ -52,7 +59,7 @@ func (a *application) sharedRequest(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "select a demo user")
 		return
 	}
-	for _, key := range []string{"spaceID", "invitationID", "notificationID"} {
+	for _, key := range []string{"spaceID", "invitationID", "notificationID", "transactionID"} {
 		if id := r.PathValue(key); id != "" && uuid.Validate(id) != nil {
 			httpx.Error(w, http.StatusBadRequest, "invalid resource ID")
 			return
