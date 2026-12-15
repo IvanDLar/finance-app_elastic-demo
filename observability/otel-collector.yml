@@ -1,0 +1,151 @@
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+        cors:
+          allowed_origins:
+            - http://localhost:3000
+          allowed_headers:
+            - content-type
+            - traceparent
+            - tracestate
+  filelog/users:
+    include: [/var/log/apps/users/*.json]
+    start_at: beginning
+    include_file_path: true
+    operators:
+      - type: json_parser
+        timestamp:
+          parse_from: attributes.time
+          layout: '%Y-%m-%dT%H:%M:%S.%f%z'
+  filelog/money:
+    include: [/var/log/apps/money/*.json]
+    start_at: beginning
+    include_file_path: true
+    operators:
+      - type: json_parser
+        timestamp:
+          parse_from: attributes.time
+          layout: '%Y-%m-%dT%H:%M:%S.%f%z'
+  filelog/external:
+    include: [/var/log/apps/external/*.json]
+    start_at: beginning
+    include_file_path: true
+    operators:
+      - type: json_parser
+        timestamp:
+          parse_from: attributes.time
+          layout: '%Y-%m-%dT%H:%M:%S.%f%z'
+  filelog/payments:
+    include: [/var/log/apps/payments/*.json]
+    start_at: beginning
+    include_file_path: true
+    operators:
+      - type: json_parser
+        timestamp:
+          parse_from: attributes.time
+          layout: '%Y-%m-%dT%H:%M:%S.%f%z'
+  filelog/mock-stripe:
+    include: [/var/log/apps/mock-stripe/*.json]
+    start_at: beginning
+    include_file_path: true
+    operators:
+      - type: json_parser
+        timestamp:
+          parse_from: attributes.time
+          layout: '%Y-%m-%dT%H:%M:%S.%f%z'
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 256
+  batch:
+    timeout: 2s
+    send_batch_size: 512
+  resource/logs-users:
+    attributes:
+      - key: service.name
+        value: users
+        action: upsert
+      - key: deployment.environment
+        value: local
+        action: upsert
+  resource/logs-money:
+    attributes:
+      - key: service.name
+        value: money
+        action: upsert
+      - key: deployment.environment
+        value: local
+        action: upsert
+  resource/logs-external:
+    attributes:
+      - key: service.name
+        value: external-communications
+        action: upsert
+      - key: deployment.environment
+        value: local
+        action: upsert
+  resource/logs-payments:
+    attributes:
+      - key: service.name
+        value: payments
+        action: upsert
+      - key: deployment.environment
+        value: local
+        action: upsert
+  resource/logs-mock-stripe:
+    attributes:
+      - key: service.name
+        value: mock-stripe
+        action: upsert
+      - key: deployment.environment
+        value: local
+        action: upsert
+
+exporters:
+  otlphttp/elastic-apm:
+    endpoint: ${env:ELASTIC_OTLP_ENDPOINT}
+    headers:
+      Authorization: "ApiKey ${env:ELASTIC_OTLP_API_KEY}"
+  debug:
+    verbosity: basic
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/elastic-apm, debug]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlphttp/elastic-apm, debug]
+    logs/users:
+      receivers: [filelog/users]
+      processors: [memory_limiter, resource/logs-users, batch]
+      exporters: [otlphttp/elastic-apm, debug]
+    logs/money:
+      receivers: [filelog/money]
+      processors: [memory_limiter, resource/logs-money, batch]
+      exporters: [otlphttp/elastic-apm, debug]
+    logs/external:
+      receivers: [filelog/external]
+      processors: [memory_limiter, resource/logs-external, batch]
+      exporters: [otlphttp/elastic-apm, debug]
+    logs/payments:
+      receivers: [filelog/payments]
+      processors: [memory_limiter, resource/logs-payments, batch]
+      exporters: [otlphttp/elastic-apm, debug]
+    logs/mock-stripe:
+      receivers: [filelog/mock-stripe]
+      processors: [memory_limiter, resource/logs-mock-stripe, batch]
+      exporters: [otlphttp/elastic-apm, debug]

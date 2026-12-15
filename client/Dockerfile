@@ -1,0 +1,18 @@
+FROM node:20-alpine AS build
+WORKDIR /app
+COPY package*.json .npmrc ./
+RUN npm ci
+COPY . .
+ARG NEXT_PUBLIC_API_BASE_URL=http://localhost:8080/api
+ARG NEXT_PUBLIC_OTEL_TRACES_ENDPOINT=http://localhost:4318/v1/traces
+ENV NEXT_PUBLIC_API_BASE_URL=$NEXT_PUBLIC_API_BASE_URL
+ENV NEXT_PUBLIC_OTEL_TRACES_ENDPOINT=$NEXT_PUBLIC_OTEL_TRACES_ENDPOINT
+ENV NEXT_TELEMETRY_DISABLED=1
+RUN npm run build
+
+FROM node:20-alpine
+WORKDIR /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0
+COPY --from=build /app ./
+EXPOSE 3000
+CMD ["npm", "start", "--", "-H", "0.0.0.0"]

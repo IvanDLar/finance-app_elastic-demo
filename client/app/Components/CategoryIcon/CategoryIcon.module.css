@@ -1,0 +1,20 @@
+.class-icon {
+  color: var(--accent);
+}
+
+.class-icon-selected {
+  color:white;
+}
+
+.category-icon-button {
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 15%;
+  background-color: rgba(129, 100, 208, 0);
+  cursor: pointer;
+  transition: background-color 0.3s ease;
+  box-shadow: var(--box-shadow);
+  border: 0;
+}

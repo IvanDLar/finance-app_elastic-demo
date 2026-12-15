@@ -1,0 +1,63 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/example/finance-apm-demo/services/internal/telemetry"
+)
+
+// main composes the Users service layers and manages graceful shutdown.
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	tel, err := telemetry.New(ctx, envOr("OTEL_SERVICE_NAME", "users"))
+	if err != nil {
+		panic(fmt.Errorf("initialize telemetry: %w", err))
+	}
+	defer func() { _ = tel.Shutdown(context.Background()) }()
+
+	databaseURL := envOr("DATABASE_URL", "postgres://users:users@users-db:5432/users?sslmode=disable")
+	tel.ConfigurePostgres(databaseURL)
+	gateway, err := OpenUsersGateway(ctx, databaseURL, tel)
+	if err != nil {
+		panic(fmt.Errorf("connect users database: %w", err))
+	}
+	defer gateway.Close()
+	controller := NewUsersController(gateway)
+	handler := NewUsersHandler(controller, tel)
+
+	mux := http.NewServeMux()
+	mux.Handle("GET /healthz", tel.HTTP("GET /healthz", http.HandlerFunc(handler.Health)))
+	mux.Handle("GET /v1/users", tel.HTTP("GET /v1/users", http.HandlerFunc(handler.List)))
+	mux.Handle("POST /v1/users", tel.HTTP("POST /v1/users", http.HandlerFunc(handler.Create)))
+	mux.Handle("GET /v1/users/{id}", tel.HTTP("GET /v1/users/{id}", http.HandlerFunc(handler.Get)))
+
+	server := &http.Server{Addr: ":" + envOr("PORT", "8081"), Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		tel.Log(context.Background(), slog.LevelInfo, "users service listening", "address", server.Addr)
+		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			tel.Log(context.Background(), slog.LevelError, "users server stopped unexpectedly", "error", err.Error())
+			stop()
+		}
+	}()
+	<-ctx.Done()
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = server.Shutdown(shutdownCtx)
+}
+
+// envOr returns an environment value or a local-development default.
+func envOr(key, fallback string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return fallback
+}

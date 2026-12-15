@@ -1,0 +1,324 @@
+name: finance-apm-demo
+
+services:
+  load-generator:
+    profiles: [load-test]
+    build:
+      context: ./load-generator
+    environment:
+      LOAD_USERS: ${LOAD_USERS:-5}
+      LOAD_INTERVAL_SECONDS: ${LOAD_INTERVAL_SECONDS:-30}
+      LOAD_CYCLES_PER_USER: ${LOAD_CYCLES_PER_USER:-0}
+      GATEWAY_URL: http://external-communications:8080
+      USERS_URL: http://users:8081
+    depends_on:
+      external-communications:
+        condition: service_healthy
+      users:
+        condition: service_healthy
+
+  elastic-agent:
+    image: docker.elastic.co/elastic-agent/elastic-agent:9.6.0
+    profiles: [fleet]
+    restart: unless-stopped
+    user: root
+    environment:
+      FLEET_ENROLL: "1"
+      FLEET_URL: ${FLEET_URL:-}
+      FLEET_ENROLLMENT_TOKEN: ${FLEET_ENROLLMENT_TOKEN:-}
+      STATE_PATH: /state
+    volumes:
+      - elastic-agent-state:/state
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+  client-ui:
+    build:
+      context: ./client
+      args:
+        NEXT_PUBLIC_API_BASE_URL: http://localhost:8080/api
+        NEXT_PUBLIC_OTEL_TRACES_ENDPOINT: http://localhost:4318/v1/traces
+    ports:
+      - "3000:3000"
+    depends_on:
+      external-communications:
+        condition: service_healthy
+
+  external-communications:
+    build:
+      context: ./services
+      args:
+        SERVICE: external
+    environment:
+      PORT: "8080"
+      USERS_URL: http://users:8081
+      MONEY_URL: http://money:8082
+      PAYMENTS_URL: http://payments:8083
+      KAFKA_BROKER: kafka:9092
+      PAYMENTS_TOPIC: payment-requests
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_SERVICE_NAME: external-communications
+      OTEL_RESOURCE_ATTRIBUTES: deployment.environment=local,service.version=0.1.0
+      LOG_PATH: /var/log/apps/external/application.json
+    ports:
+      - "8080:8080"
+    volumes:
+      - external-logs:/var/log/apps/external
+    depends_on:
+      users:
+        condition: service_healthy
+      money:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  users:
+    build:
+      context: ./services
+      args:
+        SERVICE: users
+    environment:
+      PORT: "8081"
+      DATABASE_URL: postgres://users:users@users-db:5432/users?sslmode=disable
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_SERVICE_NAME: users
+      OTEL_RESOURCE_ATTRIBUTES: deployment.environment=local,service.version=0.1.0
+      LOG_PATH: /var/log/apps/users/application.json
+    volumes:
+      - users-logs:/var/log/apps/users
+    depends_on:
+      users-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8081/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  money:
+    build:
+      context: ./services
+      args:
+        SERVICE: money
+    environment:
+      PORT: "8082"
+      DATABASE_URL: postgres://money:money@money-db:5432/money?sslmode=disable
+      ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:-http://elasticsearch:9200}
+      ELASTICSEARCH_API_KEY: ${ELASTICSEARCH_API_KEY:-}
+      ANALYTICS_INDEX: finance-transactions
+      ANALYTICS_SERVERLESS: ${ANALYTICS_SERVERLESS:-false}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_SERVICE_NAME: money
+      OTEL_RESOURCE_ATTRIBUTES: deployment.environment=local,service.version=0.1.0
+      LOG_PATH: /var/log/apps/money/application.json
+    volumes:
+      - money-logs:/var/log/apps/money
+    depends_on:
+      money-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8082/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  users-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: users
+      POSTGRES_PASSWORD: users
+      POSTGRES_DB: users
+    volumes:
+      - users-db-data:/var/lib/postgresql/data
+      - ./db/users-init.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U users -d users"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  payments:
+    build:
+      context: ./services
+      args:
+        SERVICE: payments
+    environment:
+      PORT: "8083"
+      KAFKA_BROKER: kafka:9092
+      PAYMENTS_TOPIC: payment-requests
+      MOCK_PROVIDER_URL: http://mock-stripe:8084/mock-stripe
+      DATABASE_URL: postgres://payments:payments@payments-db:5432/payments?sslmode=disable
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_SERVICE_NAME: payments
+      LOG_PATH: /var/log/apps/payments/application.json
+    volumes:
+      - payments-logs:/var/log/apps/payments
+    depends_on:
+      payments-db:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      mock-stripe:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8083/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  payments-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: payments
+      POSTGRES_PASSWORD: payments
+      POSTGRES_DB: payments
+    volumes:
+      - payments-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U payments -d payments"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  kafka:
+    image: apache/kafka:3.9.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_NUM_PARTITIONS: 3
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+
+  kafka-init:
+    image: apache/kafka:3.9.1
+    depends_on:
+      kafka:
+        condition: service_started
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        for attempt in $$(seq 1 90); do
+          if /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic payment-requests --partitions 3 --replication-factor 1; then
+            /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --describe --topic payment-requests | grep -Eq 'PartitionCount:[[:space:]]*3([[:space:]]|$$)' || { echo 'Existing payment-requests topic must have 3 partitions; no changes made' >&2; exit 1; }
+            echo 'payment-requests topic is ready with 3 partitions'
+            exit 0
+          fi
+          sleep 2
+        done
+        echo 'Kafka topic initialization timed out' >&2
+        exit 1
+    restart: "no"
+
+  mock-stripe:
+    build:
+      context: ./services
+      args:
+        SERVICE: mock-stripe
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      LOG_PATH: /var/log/apps/mock-stripe/application.json
+    volumes:
+      - mock-stripe-logs:/var/log/apps/mock-stripe
+
+  money-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: money
+      POSTGRES_PASSWORD: money
+      POSTGRES_DB: money
+    volumes:
+      - money-db-data:/var/lib/postgresql/data
+      - ./db/money-init.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U money -d money"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.119.0
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    environment:
+      ELASTIC_OTLP_ENDPOINT: ${ELASTIC_OTLP_ENDPOINT:-}
+      ELASTIC_OTLP_API_KEY: ${ELASTIC_OTLP_API_KEY:-}
+    volumes:
+      - ./observability/otel-collector.yml:/etc/otelcol-contrib/config.yaml:ro
+      - external-logs:/var/log/apps/external:ro
+      - users-logs:/var/log/apps/users:ro
+      - money-logs:/var/log/apps/money:ro
+      - payments-logs:/var/log/apps/payments:ro
+      - mock-stripe-logs:/var/log/apps/mock-stripe:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+      - "8888:8888"
+  apm-server:
+    image: docker.elastic.co/apm/apm-server:${ELASTIC_VERSION:-8.15.4}
+    command: ["apm-server", "-e", "--strict.perms=false"]
+    volumes:
+      - ./observability/apm-server.yml:/usr/share/apm-server/apm-server.yml:ro
+    ports:
+      - "8200:8200"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+      kibana:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8200/ >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:${ELASTIC_VERSION:-8.15.4}
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - xpack.security.enrollment.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    ports:
+      - "9200:9200"
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=1s >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:${ELASTIC_VERSION:-8.15.4}
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      XPACK_SECURITY_ENABLED: "false"
+    ports:
+      - "5601:5601"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+
+volumes:
+  kafka-data:
+  mock-stripe-logs:
+  elastic-agent-state:
+  external-logs:
+  users-logs:
+  money-logs:
+  payments-logs:
+  users-db-data:
+  money-db-data:
+  payments-db-data:
+  elasticsearch-data:

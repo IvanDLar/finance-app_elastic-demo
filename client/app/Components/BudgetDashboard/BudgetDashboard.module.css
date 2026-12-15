@@ -1,0 +1,127 @@
+.page {
+  padding: 0 28px 80px;
+  max-width: 1440px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  font-family: var(--font-nunito);
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  grid-row-start: 2;
+}
+
+.total-spent__section {
+  display: flex;
+  flex-direction: row;
+  gap: 16px;
+  width: 100%;
+}
+.mobile-total { display:none; }
+
+.information__section {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  margin-top: 24px;
+}
+
+.add-transaction__section {
+  margin-top: 25px;
+}
+
+.information__graph {
+  background-color: white;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  grid-column-start: 1;
+  grid-column-end: 2;
+  padding: 30px;
+  border-radius: 25px;
+  margin-right: 0;
+  height: 100%;
+  width: 100%;
+}
+
+.transactions__section {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  grid-column-start: 2;
+  grid-column-end: 3;
+  padding: 30px;
+  border-radius: 25px;
+  margin-left: 0;
+  height: 100%;
+  width: 100%;
+}
+
+/* Enable hover only on non-touch devices */
+@media (hover: hover) and (pointer: fine) {
+  a.primary:hover {
+    background: var(--button-primary-hover);
+    border-color: transparent;
+  }
+
+  a.secondary:hover {
+    background: var(--button-secondary-hover);
+    border-color: transparent;
+  }
+
+  .footer a:hover {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+}
+
+@media (max-width: 600px) {
+  .page {
+    padding: 16px;
+    grid-template-rows: auto;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .total-spent__section,
+  .add-transaction__section {
+    width: 100%;
+    margin: 15px 0 15px 0;
+  }
+  .mobile-total { display:block; width:100%; }
+
+  .information__section {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    width: 100%;
+  }
+
+  .information__graph,
+  .transactions__section {
+    width: 100%;
+    margin: 0;
+    padding: 16px;
+  }
+
+  .information__graph h2,
+  .transactions__section h2 {
+    font-size: 1.1rem;
+  }
+
+  .add-transaction__section {
+    display: flex;
+    justify-content: center;
+    margin-top: 16px;
+  }
+
+  .main {
+    align-items: center;
+    text-align: center;
+  }
+}

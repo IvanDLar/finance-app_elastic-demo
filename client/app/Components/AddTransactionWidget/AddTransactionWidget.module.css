@@ -1,0 +1,102 @@
+.add-transaction-forms {
+  padding: 16px;
+}
+
+.transaction-type__section {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-around;
+  margin-bottom: 16px;
+}
+
+.transaction-card__section {
+  display: flex;
+  flex-direction: column;
+  justify-content: left;
+  background-color: white;
+}
+
+.transaction-card__top {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.icon__section {
+  width: 25%;
+  display: flex;
+  justify-content: center;
+}
+
+.amount-category__section {
+  display: flex;
+  flex-direction: column;
+  justify-content: left;
+  width: 75%;
+  margin-left: 25%;
+}
+
+.amount-category-input__section {
+  display: flex;
+  align-items: center;
+}
+
+.transaction-input-title {
+  color: var(--text);
+  font-size: var(--mobile-24);
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+  display: block;
+}
+
+.transaction-input {
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  font-size: var(--desktop-paragraph-text);
+  border: 1px solid #cdd7ce;
+  border-radius: 6px;
+  margin-bottom: 1rem;
+  outline-color: var(--accent);
+}
+
+.transaction-amount-input {
+  width: 100%;
+  padding: 0.5rem 0.25rem;
+  font-size: var(--desktop-paragraph-text);
+  font-size: 24px;
+  font-weight: 600;
+  border: none;
+  border-radius: 6px;
+  outline-color: transparent;
+}
+
+.account-pill__section {
+  display: flex;
+  justify-content: space-around;
+}
+
+.button__section {
+  display: flex;
+  justify-content: center;
+  margin-top: 50px;
+}
+
+.toastContainer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+.toastClose {
+  background: none;
+  border: none;
+  color: #888;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.toastClose:hover {
+  color: #000;
+}

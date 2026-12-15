@@ -1,0 +1,23 @@
+.transaction-widget {
+    display: flex;
+    flex-direction: row;
+    justify-content: space-between;
+    background-color: white;
+    padding: 15px 10px 15px 10px;
+    border-radius: 15px;
+    margin-bottom: 10px;
+    box-shadow: 0px 5px 13px 1px rgba(0,0,0,0.12);
+}
+
+.transaction-amount {
+    font-size: var(--mobile-16);
+    font-weight: 600;
+}
+
+.transaction-amount.expense {
+    color: crimson;
+}
+
+.transaction-amount.income {
+    color: var(--primary);
+}

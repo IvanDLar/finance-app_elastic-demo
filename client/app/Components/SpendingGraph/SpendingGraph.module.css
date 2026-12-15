@@ -1,0 +1,10 @@
+.chartWrapper { width:100%; display:flex; flex-direction:column; align-items:center; gap:1.5rem; }
+.chartContainer { position:relative; width:min(270px, 80%); aspect-ratio:1; }
+.chartCenter { position:absolute; inset:25%; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; pointer-events:none; }
+.chartCenter span { color:var(--gray-text); font-size:.8rem; }
+.chartCenter strong { color:var(--primary); font-size:1.15rem; margin-top:.3rem; }
+.legend { display:grid; gap:.6rem; width:min(340px, 100%); list-style:none; font-size:.85rem; }
+.legend li { display:flex; justify-content:space-between; gap:1rem; }
+.legendName { display:flex; align-items:center; gap:.5rem; min-width:0; overflow-wrap:anywhere; }
+.dot { width:10px; height:10px; flex:none; border-radius:50%; }
+.empty { color:var(--gray-text); text-align:center; padding:3rem 0; }
