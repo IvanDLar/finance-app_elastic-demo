@@ -31,6 +31,12 @@ func main() {
 		panic(fmt.Errorf("connect users database: %w", err))
 	}
 	defer gateway.Close()
+	// Existing demo volumes predate the second account in users-init.sql.
+	if _, err := gateway.db.ExecContext(ctx, `INSERT INTO users (id, email, display_name)
+		VALUES ('00000000-0000-0000-0000-000000000002', 'blair@example.test', 'Blair Chen')
+		ON CONFLICT DO NOTHING`); err != nil {
+		panic(fmt.Errorf("seed second demo user: %w", err))
+	}
 	controller := NewUsersController(gateway)
 	handler := NewUsersHandler(controller, tel)
 

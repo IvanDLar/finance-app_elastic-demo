@@ -1,0 +1,427 @@
+.shared-shell {
+  position: relative;
+  max-width: 1180px;
+  margin: 34px auto 80px;
+  padding: 0 28px;
+  color: #17251d;
+}
+.shared-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 24px;
+  padding: 28px 2px 26px;
+  border-bottom: 1px solid #e7eee9;
+}
+.shared-header h1 {
+  font-size: clamp(30px, 4vw, 46px);
+  letter-spacing: -0.04em;
+  margin: 6px 0;
+}
+.shared-tools {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.shared-private,
+.shared-create button,
+.shared-invite button,
+.pending-invite button {
+  border: 0;
+  border-radius: 12px;
+  background: #173f2a;
+  color: white;
+  font-weight: 700;
+  padding: 12px 16px;
+  cursor: pointer;
+}
+.shared-private {
+  background: #edf3ee;
+  color: #254b34;
+}
+.shared-layout {
+  display: grid;
+  grid-template-columns: 290px minmax(0, 1fr);
+  gap: 22px;
+  padding-top: 22px;
+}
+.shared-sidebar,
+.shared-content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  background: #fff;
+  border: 1px solid #e8eee9;
+  border-radius: 22px;
+  box-shadow: 0 10px 35px #19362308;
+}
+.shared-sidebar {
+  padding: 20px;
+  height: max-content;
+}
+.shared-list-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 13px;
+}
+.shared-list-heading h2 {
+  font-size: 16px;
+  color: #203d2b;
+}
+.shared-space-list {
+  display: grid;
+  gap: 7px;
+}
+.shared-space-option {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  text-align: left;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid transparent;
+  border-radius: 13px;
+  background: white;
+  color: #22382a;
+  cursor: pointer;
+}
+.shared-space-option.active {
+  border-color: #b5d0bd;
+  background: #f3f8f4;
+}
+.shared-space-option strong,
+.shared-space-option small {
+  display: block;
+}
+.shared-space-option strong {
+  font-size: 14px;
+}
+.shared-space-option small {
+  font-size: 11px;
+  color: #748178;
+  margin-top: 3px;
+}
+.shared-avatar {
+  width: 39px;
+  height: 39px;
+  flex: 0 0 auto;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  background: #ddecdf;
+  color: #1d6235;
+  font-weight: 800;
+}
+.shared-avatar.large {
+  width: 52px;
+  height: 52px;
+  font-size: 21px;
+}
+.shared-no-spaces,
+.shared-create small {
+  font-size: 12px;
+  color: #78847c;
+  line-height: 1.5;
+}
+.shared-create {
+  border-top: 1px solid #edf0ed;
+  margin-top: 17px;
+  padding-top: 17px;
+}
+.shared-create label,
+.shared-invite > label:first-of-type {
+  display: block;
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+.shared-create > div,
+.invite-row {
+  display: flex;
+  gap: 7px;
+}
+.shared-create input,
+.shared-invite input[type="email"] {
+  min-width: 0;
+  flex: 1;
+  border: 1px solid #dce5de;
+  border-radius: 10px;
+  padding: 11px;
+  font: inherit;
+}
+.shared-create button {
+  padding: 0 12px;
+}
+.shared-create button:disabled,
+.shared-invite button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.shared-create small {
+  display: block;
+  margin-top: 7px;
+}
+.shared-content {
+  padding: 28px;
+  min-height: 480px;
+}
+.shared-space-title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 24px;
+}
+.shared-space-title h2 {
+  font-size: 27px;
+  color: #193b27;
+}
+.shared-members {
+  border: 1px solid #e7eee9;
+  border-radius: 16px;
+  padding: 20px;
+}
+.shared-members h3,
+.shared-invite h3 {
+  font-size: 16px;
+  color: #203d2b;
+  margin-bottom: 5px;
+}
+.shared-members > div:first-child p {
+  font-size: 13px;
+  color: #748178;
+}
+.member-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0;
+}
+.member-chip {
+  background: #f0f5f1;
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+.member-chip small {
+  margin-left: 8px;
+  color: #68776d;
+}
+.member-chip.pending {
+  color: #778379;
+  background: #f7f8f7;
+}
+.pending-invite {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid #edf0ed;
+  font-size: 13px;
+}
+.pending-invite button {
+  padding: 9px 12px;
+  background: #fff0ea;
+  color: #9c472c;
+}
+.shared-invite {
+  border-top: 1px solid #edf0ed;
+  padding-top: 18px;
+  margin-top: 16px;
+}
+.shared-invite h3 {
+  margin-bottom: 12px;
+}
+.shared-invite button {
+  white-space: nowrap;
+}
+.history-disclosure {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 14px;
+  color: #59675e;
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.history-disclosure input {
+  margin-top: 3px;
+  accent-color: #26613a;
+}
+.history-disclosure strong {
+  color: #273e2e;
+}
+.shared-empty {
+  text-align: center;
+  padding: 39px 18px 16px;
+}
+.shared-empty h3,
+.shared-welcome h2 {
+  font-size: 22px;
+  color: #203d2b;
+  margin: 5px 0;
+}
+.shared-empty > p,
+.shared-welcome > p {
+  max-width: 380px;
+  margin: 8px auto;
+  color: #748178;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.shared-welcome {
+  text-align: center;
+  padding: 70px 22px;
+}
+.shared-welcome h2 {
+  font-size: 30px;
+  margin: 12px 0;
+}
+.shared-error {
+  margin-top: 12px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: #fff0ed;
+  color: #9a3f2a;
+}
+.nav-notifications .notification-popover {
+  position: absolute;
+  z-index: 10;
+  right: -40px;
+  top: 50px;
+  width: min(390px, calc(100vw - 32px));
+  max-height: 70vh;
+  overflow: auto;
+  background: white;
+  border: 1px solid #e4ebe5;
+  border-radius: 18px;
+  box-shadow: 0 20px 60px #15291d22;
+  padding: 16px;
+}
+.notification-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.notification-top h2 {
+  font-size: 17px;
+  color: #203d2b;
+}
+.notification-top button {
+  border: 0;
+  background: none;
+  font-size: 24px;
+  cursor: pointer;
+}
+.notification-empty {
+  padding: 25px 5px;
+  text-align: center;
+  color: #738077;
+}
+.notification-item {
+  padding: 12px 8px;
+  border-top: 1px solid #edf0ed;
+}
+.notification-item.unread {
+  background: #f5f9f5;
+}
+.notification-copy {
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  background: none;
+  border: 0;
+  width: 100%;
+  cursor: pointer;
+  color: #24392b;
+}
+.notification-copy strong {
+  font-size: 13px;
+}
+.notification-copy small {
+  font-size: 12px;
+  color: #718077;
+}
+.notification-actions {
+  display: flex;
+  gap: 7px;
+  margin-top: 9px;
+}
+.nav .notification-actions button {
+  border: 0;
+  border-radius: 8px;
+  padding: 7px 11px;
+  background: #173f2a;
+  color: white;
+  cursor: pointer;
+  font-weight: 700;
+}
+.nav .notification-actions .decline {
+  color: #7a4b3d;
+  background: #f7eee9;
+}
+@media (max-width: 700px) {
+  .shared-shell {
+    margin: 14px auto 80px;
+    padding: 0 14px;
+  }
+  .shared-header {
+    align-items: flex-start;
+    padding: 16px 2px 20px;
+  }
+  .shared-header h1 {
+    font-size: 31px;
+  }
+  .shared-tools {
+    flex-direction: column-reverse;
+  }
+  .shared-private {
+    font-size: 11px;
+    padding: 9px;
+  }
+  .shared-layout {
+    grid-template-columns: 1fr;
+    gap: 13px;
+    padding-top: 14px;
+  }
+  .shared-sidebar {
+    padding: 15px;
+  }
+  .shared-space-list {
+    display: flex;
+    overflow: auto;
+    padding-bottom: 3px;
+  }
+  .shared-space-option {
+    min-width: 185px;
+  }
+  .shared-content {
+    padding: 19px 15px;
+    min-height: 420px;
+  }
+  .shared-members {
+    padding: 15px;
+  }
+  .invite-row {
+    flex-direction: column;
+  }
+  .invite-row button {
+    padding: 11px;
+  }
+  .pending-invite {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .nav-notifications .notification-popover {
+    position: fixed;
+    right: 16px;
+    left: 16px;
+    width: auto;
+    top: 75px;
+  }
+  .shared-welcome {
+    padding: 42px 12px;
+  }
+}

@@ -63,7 +63,7 @@ func TestStoreSpanDoesNotRecordQueryOrBody(t *testing.T) {
 	otel.SetTracerProvider(provider)
 	defer func() { otel.SetTracerProvider(old); _ = provider.Shutdown(context.Background()) }()
 	a := &application{tel: tel}
-	handler := a.safeStoreHTTP("POST /api/store/checkout", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
+	handler := a.httpWithoutQuery("POST /api/store/checkout", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
 	req := httptest.NewRequest("POST", "http://example.test/api/store/checkout?user_id=sentinel-user&card=sentinel-card", strings.NewReader(`{"card":"sentinel-body"}`))
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)

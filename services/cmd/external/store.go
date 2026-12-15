@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"time"
@@ -33,7 +32,7 @@ type cancelRequest struct {
 	UserID string `json:"user_id"`
 }
 
-func (a *application) safeStoreHTTP(operation string, handler http.Handler) http.Handler {
+func (a *application) httpWithoutQuery(operation string, handler http.Handler) http.Handler {
 	wrapped := a.tel.HTTP(operation, handler)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		clone := r.Clone(r.Context())
@@ -54,15 +53,9 @@ func (a *application) storeUserExists(r *http.Request, id string) (bool, error) 
 	if _, err := uuid.Parse(id); err != nil {
 		return false, nil
 	}
-	status, payload, err := a.call(r.Context(), http.MethodGet, a.usersURL+"/v1/users", nil)
-	if err != nil || status != http.StatusOK {
-		return false, errors.New("users service unavailable")
-	}
-	var users []struct {
-		ID string `json:"id"`
-	}
-	if json.Unmarshal(payload, &users) != nil {
-		return false, errors.New("users service unavailable")
+	users, err := a.demoUsers(r)
+	if err != nil {
+		return false, err
 	}
 	for _, u := range users {
 		if u.ID == id {

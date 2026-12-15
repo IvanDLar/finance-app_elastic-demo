@@ -54,13 +54,40 @@ The gateway validates the owner with `users` before creating a transaction in `m
 | `apm-server` | Elastic's OTLP intake and APM document conversion | Elasticsearch only |
 | `elasticsearch`, `kibana` | Local telemetry storage and exploration UI | Elasticsearch volume |
 
-The three domain databases are intentionally isolated: no service has another service's database credentials or mount. The seeded demo user is `Alex Morgan`.
+The three domain databases are isolated. The demo picker includes Alex Morgan and Blair Chen.
 
 ## Domain and HTTP contract
 
 `users` owns a small `users` table: UUID, email, display name, tier, and audit timestamps. `money` owns `transactions`: UUID, user UUID, description, signed `NUMERIC(14,2)` amount, ISO currency, category, date, and audit timestamps. No foreign key joins the databases; the gateway confirms that a user exists through the Users HTTP API.
 
 The React app uses the gateway only.
+
+## Shared Spending
+
+Select Alex Morgan, open **Shared Spending**, create a space and invite
+`blair@example.test`. In a separate browser profile, select Blair Chen and
+open the notification bell to accept or decline. Alex can cancel a pending
+invitation. Acceptance gives Blair access to the full space history and fixes
+the membership at two people. Each account can join multiple spaces.
+
+The gateway validates `X-Demo-User-ID` against the demo directory and resolves
+invitation emails there. Anyone using the simulation can select either identity.
+Use synthetic data. Money owns the spaces, invitations and persistent bell entries.
+Existing database volumes are upgraded when Users and Money start.
+
+| Gateway route | Purpose |
+| --- | --- |
+| `GET /api/shared-spaces`, `POST /api/shared-spaces` | List memberships or create a space with `name` and a UUID `request_id` |
+| `GET /api/shared-spaces/{id}` | Read one space and any pending invitation |
+| `POST /api/shared-spaces/{id}/invitations` | Invite an existing account using `email` and a UUID `request_id` |
+| `POST /api/invitations/{id}/{accept\|decline\|cancel}` | Resolve a pending invitation |
+| `GET /api/notifications`, `POST /api/notifications/{id}/read` | List the selected account's notifications or mark one read |
+
+Run `python3 tests/shared_spending.py` with Go 1.24 and Docker available.
+The suite builds the three services and launches a disposable PostgreSQL
+container. Repeat with `TEST_EXISTING_VOLUME=1` to test the private-only
+schema upgrade. The suite points telemetry and analytics to a closed local
+port, so exporter connection messages are expected during shutdown.
 
 ## Mock store and payments
 

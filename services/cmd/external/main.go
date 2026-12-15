@@ -61,14 +61,15 @@ func main() {
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", tel.HTTP("GET /healthz", http.HandlerFunc(app.health)))
 	mux.Handle("GET /api/users", tel.HTTP("GET /api/users", http.HandlerFunc(app.listUsers)))
+	app.registerSharedRoutes(mux)
 	mux.Handle("GET /api/transactions", tel.HTTP("GET /api/transactions", http.HandlerFunc(app.listTransactions)))
 	mux.Handle("POST /api/transactions", tel.HTTP("POST /api/transactions", http.HandlerFunc(app.createTransaction)))
 	mux.Handle("GET /api/transactions/{id}", tel.HTTP("GET /api/transactions/{id}", http.HandlerFunc(app.getTransaction)))
 	mux.Handle("PATCH /api/transactions/{id}", tel.HTTP("PATCH /api/transactions/{id}", http.HandlerFunc(app.updateTransaction)))
 	mux.Handle("DELETE /api/transactions/{id}", tel.HTTP("DELETE /api/transactions/{id}", http.HandlerFunc(app.deleteTransaction)))
-	mux.Handle("GET /api/store/products", app.safeStoreHTTP("GET /api/store/products", http.HandlerFunc(app.storeProducts)))
-	mux.Handle("POST /api/store/checkout", app.safeStoreHTTP("POST /api/store/checkout", http.HandlerFunc(app.storeCheckout)))
-	mux.Handle("POST /api/store/premium/cancel", app.safeStoreHTTP("POST /api/store/premium/cancel", http.HandlerFunc(app.storeCancel)))
+	mux.Handle("GET /api/store/products", app.httpWithoutQuery("GET /api/store/products", http.HandlerFunc(app.storeProducts)))
+	mux.Handle("POST /api/store/checkout", app.httpWithoutQuery("POST /api/store/checkout", http.HandlerFunc(app.storeCheckout)))
+	mux.Handle("POST /api/store/premium/cancel", app.httpWithoutQuery("POST /api/store/premium/cancel", http.HandlerFunc(app.storeCancel)))
 	mux.Handle("GET /api/store/orders", app.safeStoreQuery("GET /api/store/orders", "/v1/store/orders"))
 	mux.Handle("GET /api/store/premium", app.safeStoreQuery("GET /api/store/premium", "/v1/store/premium"))
 	mux.Handle("GET /api/store/checkout/status", app.safeStoreQuery("GET /api/store/checkout/status", "/v1/store/checkout/status"))
@@ -220,10 +221,11 @@ func (a *application) checkHealth(ctx context.Context, serviceURL string) (int, 
 
 // cors admits the React UI and W3C trace headers during local development.
 func cors(next http.Handler) http.Handler {
+	origin := envOr("CLIENT_ORIGIN", "http://localhost:3000")
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "http://localhost:3000")
+		w.Header().Set("Access-Control-Allow-Origin", origin)
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Traceparent, Tracestate")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Traceparent, Tracestate, X-Demo-User-ID")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return

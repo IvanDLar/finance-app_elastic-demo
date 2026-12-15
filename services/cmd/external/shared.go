@@ -1,0 +1,133 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/example/finance-apm-demo/services/internal/httpx"
+	"github.com/google/uuid"
+)
+
+const demoActorHeader = "X-Demo-User-ID"
+
+type directoryUser struct {
+	ID    string `json:"id"`
+	Email string `json:"email"`
+}
+
+// The demo directory is already exposed to the picker. Keep emails out of URLs and Money.
+func (a *application) demoUsers(r *http.Request) ([]directoryUser, error) {
+	status, payload, err := a.call(r.Context(), http.MethodGet, a.usersURL+"/v1/users", nil)
+	var users []directoryUser
+	if err != nil || status != http.StatusOK || json.Unmarshal(payload, &users) != nil {
+		return nil, errors.New("users service unavailable")
+	}
+	return users, nil
+}
+
+func (a *application) registerSharedRoutes(mux *http.ServeMux) {
+	for _, pattern := range []string{
+		"GET /api/shared-spaces",
+		"POST /api/shared-spaces",
+		"GET /api/shared-spaces/{spaceID}",
+		"POST /api/shared-spaces/{spaceID}/invitations",
+		"POST /api/invitations/{invitationID}/accept",
+		"POST /api/invitations/{invitationID}/decline",
+		"POST /api/invitations/{invitationID}/cancel",
+		"GET /api/notifications",
+		"POST /api/notifications/{notificationID}/read",
+	} {
+		mux.Handle(pattern, a.httpWithoutQuery(pattern, http.HandlerFunc(a.sharedRequest)))
+	}
+}
+
+func (a *application) sharedRequest(w http.ResponseWriter, r *http.Request) {
+	actor, err := uuid.Parse(r.Header.Get(demoActorHeader))
+	if err != nil || len(r.Header.Values(demoActorHeader)) != 1 {
+		httpx.Error(w, http.StatusBadRequest, "select a demo user")
+		return
+	}
+	for _, key := range []string{"spaceID", "invitationID", "notificationID"} {
+		if id := r.PathValue(key); id != "" && uuid.Validate(id) != nil {
+			httpx.Error(w, http.StatusBadRequest, "invalid resource ID")
+			return
+		}
+	}
+	users, err := a.demoUsers(r)
+	if err != nil {
+		httpx.Error(w, http.StatusBadGateway, "users service unavailable")
+		return
+	}
+	if !slices.ContainsFunc(users, func(user directoryUser) bool { return user.ID == actor.String() }) {
+		httpx.Error(w, http.StatusBadRequest, "unknown demo user")
+		return
+	}
+
+	var body []byte
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	if r.Pattern == "POST /api/shared-spaces/{spaceID}/invitations" {
+		body, err = resolveInvitation(r, users, actor.String())
+		if err != nil {
+			httpx.Error(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	} else {
+		body, err = io.ReadAll(r.Body)
+		if err != nil {
+			httpx.Error(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
+	}
+	// Only explicitly registered paths are forwarded. Never proxy caller-supplied query or headers.
+	path := "/v1" + strings.TrimPrefix(r.URL.EscapedPath(), "/api")
+	req, err := http.NewRequestWithContext(r.Context(), r.Method, a.moneyURL+path, bytes.NewReader(body))
+	if err != nil {
+		httpx.Error(w, http.StatusBadGateway, "money service unavailable")
+		return
+	}
+	req.Header.Set(demoActorHeader, actor.String())
+	if len(body) > 0 {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := a.client.Do(req)
+	if err != nil {
+		httpx.Error(w, http.StatusBadGateway, "money service unavailable")
+		return
+	}
+	defer resp.Body.Close()
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(resp.StatusCode)
+	_, _ = io.Copy(w, resp.Body)
+}
+
+func resolveInvitation(request *http.Request, users []directoryUser, actor string) ([]byte, error) {
+	var input struct {
+		Email     string `json:"email"`
+		RequestID string `json:"request_id"`
+	}
+	if httpx.Decode(request, &input) != nil || strings.TrimSpace(input.Email) == "" {
+		return nil, errors.New("enter an existing account email")
+	}
+	var invitee string
+	for _, user := range users {
+		if strings.EqualFold(strings.TrimSpace(user.Email), strings.TrimSpace(input.Email)) {
+			if invitee != "" {
+				return nil, errors.New("multiple accounts match this email")
+			}
+			invitee = user.ID
+		}
+	}
+	if invitee == "" {
+		return nil, errors.New("no account found with this email")
+	}
+	if invitee == actor {
+		return nil, errors.New("choose a different account")
+	}
+	return json.Marshal(map[string]string{"invitee_id": invitee, "request_id": input.RequestID})
+}

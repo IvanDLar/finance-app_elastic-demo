@@ -68,6 +68,9 @@ func main() {
 		panic(fmt.Errorf("migrate transaction payee: %w", err))
 	}
 	gateway := &application{db: db, tel: tel}
+	if err := gateway.installSharedMigrations(ctx); err != nil {
+		panic(fmt.Errorf("initialize shared spaces: %w", err))
+	}
 	if err := gateway.installAnalyticsOutbox(ctx); err != nil {
 		panic(fmt.Errorf("initialize analytics outbox: %w", err))
 	}
@@ -82,6 +85,7 @@ func main() {
 	mux.Handle("GET /v1/transactions/{id}", tel.HTTP("GET /v1/transactions/{id}", http.HandlerFunc(handler.Get)))
 	mux.Handle("PATCH /v1/transactions/{id}", tel.HTTP("PATCH /v1/transactions/{id}", http.HandlerFunc(handler.Update)))
 	mux.Handle("DELETE /v1/transactions/{id}", tel.HTTP("DELETE /v1/transactions/{id}", http.HandlerFunc(handler.Delete)))
+	handler.RegisterShared(mux)
 
 	server := &http.Server{Addr: ":" + envOr("PORT", "8082"), Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {

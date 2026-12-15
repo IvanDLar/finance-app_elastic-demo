@@ -1,0 +1,208 @@
+"""Run the real gateway, Users and Money against disposable PostgreSQL databases."""
+
+import json
+import os
+import socket
+import subprocess
+import tempfile
+import time
+import unittest
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+ROOT = Path(__file__).resolve().parents[1]
+A = "00000000-0000-0000-0000-000000000001"
+B = "00000000-0000-0000-0000-000000000002"
+C = "00000000-0000-0000-0000-000000000003"
+
+
+def key():
+    return str(uuid.uuid4())
+
+
+def docker(*args, sql=None):
+    return subprocess.run(
+        ["docker", *args], input=sql, text=True, check=True, timeout=45,
+        stdout=subprocess.PIPE,
+    ).stdout.strip()
+
+
+def available_port():
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        return listener.getsockname()[1]
+
+
+def wait_ready(check, description):
+    for _ in range(150):
+        try:
+            if check():
+                return
+        except (URLError, subprocess.CalledProcessError):
+            pass
+        time.sleep(0.1)
+    raise RuntimeError(f"{description} did not become ready")
+
+
+def stop(service):
+    service.terminate()
+    try:
+        service.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        service.kill()
+        service.wait()
+
+
+def launch(stack, binary, **settings):
+    port = available_port()
+    url = f"http://127.0.0.1:{port}"
+    env = dict(os.environ, PORT=str(port), LOG_PATH="", ELASTICSEARCH_API_KEY="",
+               ELASTICSEARCH_URL="http://127.0.0.1:1",
+               OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:1", **settings)
+    service = subprocess.Popen([binary], env=env, stdout=subprocess.DEVNULL)
+    stack.callback(stop, service)
+
+    def healthy():
+        if service.poll() is not None:
+            raise RuntimeError(f"{binary.name} exited with {service.returncode}")
+        with urlopen(url + "/healthz", timeout=1) as response:
+            return response.status == 200
+
+    wait_ready(healthy, binary.name)
+    return url
+
+
+class SharedSpending(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        stack = ExitStack()
+        cls.addClassCleanup(stack.close)
+        binaries = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        subprocess.run(["go", "build", "-o", str(binaries) + "/", "./cmd/users",
+                        "./cmd/money", "./cmd/external"], cwd=ROOT / "services", check=True)
+        cls.container = docker("run", "--rm", "-d", "-p", "127.0.0.1::5432",
+                               "-e", "POSTGRES_PASSWORD=demo", "postgres:16-alpine")
+        stack.callback(docker, "rm", "-f", cls.container)
+        port = docker("port", cls.container, "5432/tcp").split(":")[-1]
+        wait_ready(lambda: "accepting connections" in docker(
+            "exec", cls.container, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"
+        ), "PostgreSQL")
+        urls = {}
+        for name in ("users", "money"):
+            cls.sql("postgres", f"CREATE DATABASE {name}")
+            schema = (ROOT / "db" / f"{name}-init.sql").read_text()
+            if name == "money" and os.getenv("TEST_EXISTING_VOLUME") == "1":
+                # Reproduce the single-user, private-only installation.
+                schema = schema[:schema.index(";", schema.index("CREATE INDEX transactions_user_id_date_idx")) + 1]
+            cls.sql(name, schema)
+            if name == "users":
+                if os.getenv("TEST_EXISTING_VOLUME") == "1":
+                    cls.sql(name, f"DELETE FROM users WHERE id='{B}'")
+                cls.sql(name, f"INSERT INTO users (id,email,display_name) VALUES "
+                              f"('{C}','casey@example.test','Casey')")
+            else:
+                cls.sql(name, f"INSERT INTO transactions (id,user_id,description,amount,currency) "
+                              f"VALUES ('{key()}','{A}','Existing row',-15,'USD')")
+            dsn = f"postgres://postgres:demo@127.0.0.1:{port}/{name}?sslmode=disable"
+            urls[name] = launch(stack, binaries / name, DATABASE_URL=dsn)
+        cls.api = launch(stack, binaries / "external", USERS_URL=urls["users"],
+                         MONEY_URL=urls["money"]) + "/api"
+
+    @classmethod
+    def sql(cls, database, statement):
+        return docker("exec", "-i", cls.container, "psql", "-Atq", "-v", "ON_ERROR_STOP=1",
+                      "-U", "postgres", "-d", database, sql=statement)
+
+    def request(self, actor, path, method="GET", data=None, expected=(200,)):
+        headers = {"Content-Type": "application/json"}
+        if actor:
+            headers["X-Demo-User-ID"] = actor
+        body = json.dumps(data).encode() if data is not None else None
+        try:
+            response = urlopen(Request(self.api + path, body, headers, method=method), timeout=5)
+        except HTTPError as error:
+            response = error
+        with response:
+            content = response.read()
+            self.assertIn(response.status, expected, (method, path, content))
+            return json.loads(content) if content else None
+
+    def create(self, actor, path, **fields):
+        fields.setdefault("request_id", key())
+        return self.request(actor, path, "POST", fields, (200, 201))
+
+    def test_private_smoke(self):
+        users = self.request(None, "/users")
+        self.assertIn(A, [user["id"] for user in users])
+        rows = self.request(None, "/transactions?user_id=" + A)
+        self.assertEqual(["Existing row"], [row["description"] for row in rows])
+
+    def test_membership(self):
+        self.request(None, "/shared-spaces", expected=(400,))
+        self.request(key(), "/shared-spaces", expected=(400,))
+        create_id = key()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            spaces = list(pool.map(lambda _: self.create(
+                A, "/shared-spaces", name="Household", request_id=create_id
+            ), range(2)))
+        self.assertEqual(spaces[0]["id"], spaces[1]["id"])
+        space = "/shared-spaces/" + spaces[0]["id"]
+        invite = space + "/invitations"
+        self.request(A, "/shared-spaces", "POST",
+                     {"name": "Different", "request_id": create_id}, (409,))
+        self.request(C, space, expected=(404,))
+        for email in ("alex@example.test", "unknown@example.test"):
+            self.request(A, invite, "POST", {"email": email, "request_id": key()}, (400,))
+
+        for decision, actor in (("cancel", A), ("decline", B), ("accept", B)):
+            request_id = key()
+            invitation = self.create(A, invite, email=" Blair@example.test ", request_id=request_id)
+            replay = self.create(A, invite, email="blair@example.test", request_id=request_id)
+            self.assertEqual(invitation["id"], replay["id"])
+            self.request(B, space, expected=(404,))
+            self.request(A, invite, "POST", {"email": "casey@example.test", "request_id": key()}, (409,))
+            inbox = self.request(B, "/notifications")
+            matches = [item for item in inbox["items"] if item["invitation_id"] == invitation["id"]]
+            self.assertEqual(1, len(matches))
+            self.assertEqual(1, inbox["unread_count"])
+            read = "/notifications/" + matches[0]["id"] + "/read"
+            self.request(C, read, "POST", expected=(404,))
+            self.request(B, read, "POST", expected=(204,))
+            self.request(B, read, "POST", expected=(204,))
+            self.assertEqual(0, self.request(B, "/notifications")["unread_count"])
+            action = "/invitations/" + invitation["id"] + "/" + decision
+            self.request(C, action, "POST", expected=(404,))
+            self.request(B if actor == A else A, action, "POST", expected=(403,))
+            self.request(actor, action, "POST")
+            self.request(actor, action, "POST")
+            self.assertFalse(self.request(B, "/notifications")["items"])
+        self.assertEqual(B, self.request(A, space)["member_id"])
+        self.assertEqual(A, self.request(B, space)["owner_id"])
+        self.request(A, invite, "POST", {"email": "casey@example.test", "request_id": key()}, (409,))
+        self.request(C, space, expected=(404,))
+
+    def test_simultaneous_decisions(self):
+        space = "/shared-spaces/" + self.create(A, "/shared-spaces", name="Race")["id"]
+        invitation = self.create(A, space + "/invitations", email="blair@example.test")
+        path = "/invitations/" + invitation["id"] + "/"
+
+        def decide(actor, action):
+            result = self.request(actor, path + action, "POST", expected=(200, 409))
+            return result.get("status")
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            accept = pool.submit(decide, B, "accept")
+            cancel = pool.submit(decide, A, "cancel")
+            outcomes = [accept.result(), cancel.result()]
+        self.assertIn(outcomes, [["accepted", None], [None, "canceled"]])
+        current = self.request(A, space)
+        self.assertEqual(B if outcomes[0] else None, current["member_id"])
+        self.assertIsNone(current["pending_invitation_id"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
