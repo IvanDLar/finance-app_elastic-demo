@@ -20,13 +20,14 @@ export default function Store({ userId }: { userId: string }) {
   const [cancelling, setCancelling] = useState(false);
   const idempotency = useRef<string | null>(null);
   const submission = useRef(false);
+  const headers = { 'X-Demo-User-ID': userId };
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true); setError(''); setCart({}); setOrder(null); idempotency.current = null;
     Promise.all([
-      apiFetch('/store/products', {}, 'store.products.list'),
-      apiFetch(`/store/premium?user_id=${encodeURIComponent(userId)}`, {}, 'store.premium.get'),
+      apiFetch('/store/products', { headers }, 'store.products.list'),
+      apiFetch(`/store/premium?user_id=${encodeURIComponent(userId)}`, { headers }, 'store.premium.get'),
     ]).then(([catalog, status]) => {
       if (!cancelled) { setProducts(catalog.products || []); setPremium(status); }
     }).catch(() => { if (!cancelled) setError('Unable to load the store. Please try again later.'); })
@@ -60,14 +61,14 @@ export default function Store({ userId }: { userId: string }) {
     }
     try {
       let response = await tracedFetch('/store/checkout', {
-        method:'POST',
+        method:'POST', headers,
         body:JSON.stringify({ user_id:userId, items, idempotency_key:idempotency.current, simulate:decline ? 'decline' : 'success' }),
       }, 'store.checkout');
       if (response.status === 202) {
         const accepted = await response.json();
         for (let attempt = 0; attempt < 30 && response.status === 202; attempt++) {
           await new Promise(resolve => setTimeout(resolve, 2000));
-          response = await tracedFetch(`/store/checkout/status?user_id=${encodeURIComponent(userId)}&idempotency_key=${encodeURIComponent(idempotency.current!)}&fingerprint=${encodeURIComponent(accepted.fingerprint)}`, {}, 'store.checkout.status');
+          response = await tracedFetch(`/store/checkout/status?user_id=${encodeURIComponent(userId)}&idempotency_key=${encodeURIComponent(idempotency.current!)}&fingerprint=${encodeURIComponent(accepted.fingerprint)}`, { headers }, 'store.checkout.status');
         }
         if (response.status === 202) throw new Error('Payment is still pending. Your cart is unchanged; retry safely to check its result.');
       }
@@ -79,7 +80,7 @@ export default function Store({ userId }: { userId: string }) {
       if (!data.order || data.order.status !== 'succeeded') throw new Error('The simulated payment was not completed. Your cart is unchanged.');
       setOrder(data.order); setCart({}); idempotency.current = null; sessionStorage.removeItem(storageKey);
       try {
-        const status = await apiFetch(`/store/premium?user_id=${encodeURIComponent(userId)}`, {}, 'store.premium.get');
+        const status = await apiFetch(`/store/premium?user_id=${encodeURIComponent(userId)}`, { headers }, 'store.premium.get');
         setPremium(status);
       } catch { setPremium(null); }
     } catch (err) { setError(err instanceof Error ? err.message : 'Checkout failed. Your cart is unchanged.'); }
@@ -89,8 +90,8 @@ export default function Store({ userId }: { userId: string }) {
   async function cancelPremium() {
     setCancelling(true); setError('');
     try {
-      await apiFetch('/store/premium/cancel', { method:'POST', body:JSON.stringify({user_id:userId}) }, 'store.premium.cancel');
-      setPremium(await apiFetch(`/store/premium?user_id=${encodeURIComponent(userId)}`, {}, 'store.premium.get'));
+      await apiFetch('/store/premium/cancel', { method:'POST', headers, body:JSON.stringify({user_id:userId}) }, 'store.premium.cancel');
+      setPremium(await apiFetch(`/store/premium?user_id=${encodeURIComponent(userId)}`, { headers }, 'store.premium.get'));
     } catch { setError('Unable to cancel the mock subscription. Please try again.'); }
     finally { setCancelling(false); }
   }

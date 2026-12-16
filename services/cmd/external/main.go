@@ -75,7 +75,7 @@ func main() {
 	mux.Handle("GET /api/store/premium", app.safeStoreQuery("GET /api/store/premium", "/v1/store/premium"))
 	mux.Handle("GET /api/store/checkout/status", app.safeStoreQuery("GET /api/store/checkout/status", "/v1/store/checkout/status"))
 
-	server := &http.Server{Addr: ":" + envOr("PORT", "8080"), Handler: cors(mux), ReadHeaderTimeout: 5 * time.Second}
+	server := &http.Server{Addr: ":" + envOr("PORT", "8080"), Handler: cors(app.accountAccessMiddleware(mux)), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		tel.Log(context.Background(), slog.LevelInfo, "external communications listening", "address", server.Addr)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -201,6 +201,11 @@ func (a *application) call(ctx context.Context, method, destination string, body
 	}
 	if len(body) > 0 {
 		request.Header.Set("Content-Type", "application/json")
+	}
+	if access, ok := ctx.Value(accountAccessKey{}).(accountAccess); ok &&
+		strings.HasPrefix(destination, a.moneyURL+"/v1/transactions/") &&
+		(method == http.MethodGet || method == http.MethodPatch || method == http.MethodDelete) {
+		request.Header.Set(demoActorHeader, access.actor)
 	}
 	response, err := a.client.Do(request)
 	if err != nil {

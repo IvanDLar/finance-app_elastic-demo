@@ -33,7 +33,7 @@ git ls-files -z -- client services db observability docker-compose.yml \
   tar -cf - --null -T - | tar -xf - -C "$stage"
 cp deploy/terraform/install.sh "$stage/"
 if [[ -f .env ]]; then
-  awk '/^(ELASTIC_VERSION|ELASTIC_OTLP_ENDPOINT|ELASTIC_OTLP_API_KEY|ELASTICSEARCH_URL|ELASTICSEARCH_API_KEY|ANALYTICS_SERVERLESS)=/' .env > "$stage/.env"
+  awk '/^(ELASTIC_VERSION|ELASTIC_OTLP_ENDPOINT|ELASTIC_OTLP_API_KEY|ELASTICSEARCH_URL|ELASTICSEARCH_API_KEY|ANALYTICS_SERVERLESS|COINLEAF_ADMIN_EMAIL)=/' .env > "$stage/.env"
 fi
 cat >> "$stage/.env" <<SETTINGS
 NEXT_PUBLIC_API_BASE_URL=/api

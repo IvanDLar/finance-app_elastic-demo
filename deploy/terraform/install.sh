@@ -76,7 +76,7 @@ for attempt in {1..90}; do
         $(status /auth-assets/coinleaf-logo.png) == 200 && $(status /oauth2/start) == 302 &&
         $(status /api/users) == 401 && $(status /v1/traces) == 401 ]] &&
      "${compose[@]}" exec -T caddy wget -q -O /dev/null http://client-ui:3000/ &&
-     "${compose[@]}" exec -T caddy wget -q -O /dev/null http://external-communications:8080/api/users; then
+     "${compose[@]}" exec -T caddy wget -q -O /dev/null http://external-communications:8080/healthz; then
     echo 'HTTPS login gate ready. Anonymous API and trace requests rejected.'
     exit 0
   fi

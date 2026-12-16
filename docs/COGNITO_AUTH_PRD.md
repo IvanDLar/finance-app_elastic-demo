@@ -1,6 +1,10 @@
 # Coinleaf authentication PRD
 
-## Objective
+## Initial authentication release
+
+This section records the original invite-only rollout. The account-profile follow-up below supersedes the shared profile picker behavior on EC2.
+
+### Objective
 
 Give invited Coinleaf users a way to activate their account and recover access through an email inbox they control. Make the sign-in journey look like Coinleaf from the first screen through sign-out. The EC2 deployment remains an invite-only simulation for synthetic financial data.
 
@@ -52,3 +56,19 @@ Public registration, social login, MFA enrollment, self-service email changes, p
 Record local gateway and invitation test results, a clean Terraform validation, the reviewed deployment plan, and a staging or deployed smoke test with a real mailbox. Capture pass or fail without recording recipients, temporary passwords, codes, OAuth parameters or cookies. An unverified live email journey remains an open release check.
 
 Related AWS documentation covers [Cognito-managed branding](https://docs.aws.amazon.com/cognito/latest/developerguide/managed-login-branding.html), [admin-created accounts](https://docs.aws.amazon.com/cognito/latest/developerguide/how-to-create-user-accounts.html) and [email delivery](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-email.html).
+
+
+## Follow-up: signed-in profiles and admin test profiles
+
+An invited participant should land on Home as their own verified Cognito email after sign-in. The Profile screen identifies the signed-in account using that email. On first use, Coinleaf creates a personal app profile with an empty dashboard. Later sign-ins reuse the same profile and data. Alex Morgan and Blair Chen remain seeded test profiles. Only the designated administrator can open either of them through **Profile → Test profiles**. The administrator always starts in their own profile and can exit test mode at any time.
+
+| ID | Requirement | Acceptance |
+| --- | --- | --- |
+| PROF-01 | Open Home directly after Cognito sign-in. | A new or returning account loads its dashboard without a picker. Profile displays that account's verified email. Reloading or signing in again restores the personal profile. A stale browser selection never chooses a demo profile. |
+| PROF-02 | Persist a personal identity. | Repeated and concurrent first use produces one app profile for the same Cognito issuer and subject. Existing profiles and ledgers retain their IDs. A matching email alone cannot claim an existing profile. |
+| PROF-03 | Limit Alex and Blair to the designated administrator. | The only admin is the deployment-configured, verified address supplied for this release. Test profiles appear only within that account's Profile screen. Admin starts as themselves, explicitly opens a test profile, and can return to their own dashboard. Reload and fresh sign-in start in the personal account. |
+| PROF-04 | Enforce profile access at the API. | An ordinary user cannot read or modify either test profile or another user's personal resources by changing an identifier, body, header or URL. The admin can assume only the two seeded test profiles. Existing membership-based shared-space access still applies. |
+| PROF-05 | Preserve the simulation. | Existing test data stays under Alex and Blair. New personal profiles start empty. Local Compose keeps the mock picker. EC2 remains invite-only and supports an in-place update of the current database volumes. |
+| PROF-06 | Keep user and test context clear. | Profile identifies the real signed-in email even when the administrator is testing. A visible test-mode indicator and exit action remain available while working in Alex or Blair. Loading and errors never send the participant to a demo profile or expose somebody else's UI state. |
+
+Existing Cognito onboarding, recovery, sign-out, revocation, and branding continue to apply. The operator enables test-profile access privately for the single designated email. This release adds profile authorization at the gateway and retains the simulation's existing shared-space membership rules.

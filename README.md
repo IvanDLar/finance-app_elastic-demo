@@ -314,7 +314,7 @@ flowchart LR
     Proxy -->|Authorization code and PKCE| Cognito[Amazon Cognito]
     Proxy -->|Require verified email| List[Private allowlist]
     Caddy -->|Authenticated pages| UI[Next.js]
-    Caddy -->|Authenticated API| API[Go gateway]
+    Caddy -->|Verified subject and email| API[Go gateway]
     Caddy -->|Authenticated traces| OTLP[OTel Collector]
     API --> Services[Internal services and databases]
 ```
@@ -326,10 +326,12 @@ Leave TCP 80 and 443 reachable for public certificate validation. A domain
 and Route 53 are optional. To use an existing domain, point its A record at
 the Elastic IP and set `app_hostname` in `terraform.tfvars` before applying.
 
-**All invited users can access both seeded demo profiles and change the same
-test data.** Switching profiles does not change the Cognito identity. Use
-synthetic data only. This setup does not isolate customers from each other.
-The optional load generator uses the private Docker network.
+An invited user lands on Home with a personal app profile linked to their
+Cognito identity. Profile displays their verified sign-in email. Only the
+configured test administrator sees **Test profiles** under **Profile**, where
+they can open Alex Morgan or Blair Chen and then return to their own profile.
+The two seeded profiles retain their test data. The local Compose profile
+picker is still available for development with synthetic data.
 
 ### Deploy and invite the first user
 
@@ -385,8 +387,8 @@ read -rp 'Approved email: ' email
 
 Cognito emails a temporary password directly to the approved address. Open
 the link in the invitation, select **Sign in**, then enter the invited email
-and temporary password. Choose a permanent password within seven days, then
-select a demo profile. Public sign-up is disabled. Use
+and temporary password. Choose a permanent password within seven days to
+open your personal Home. Public sign-up is disabled. Use
 `./access.sh resend "$email"` to replace an expired invitation. Once the
 account is activated, **Forgot your password?** on the Cognito sign-in screen
 sends a reset code to the verified email.
@@ -410,6 +412,11 @@ ssh -i .ssh/coinleaf -o "UserKnownHostsFile=.ssh/$(terraform output -raw instanc
   "ubuntu@${url#https://}" 'sudo journalctl -u coinleaf -n 50 --no-pager'
 ```
 
+Set `COINLEAF_ADMIN_EMAIL` in the private repository-root `.env` to the
+designated administrator's exact sign-in address. The account still needs an
+active Cognito identity and an allowlist entry. An empty setting disables test
+profile access. Keep the address out of tracked files.
+
 Apply again for tracked app changes. For changes only to the repository
 root `.env`, use `terraform apply -replace=terraform_data.release`. Set
 `ELASTIC_OTLP_ENDPOINT` and `ELASTIC_OTLP_API_KEY` there to export telemetry.
@@ -429,7 +436,11 @@ logs containing sensitive settings. Check the host journal if startup fails.
    An existing dedicated Cognito deployer needs the updated permissions for
    branding. If an operator previously configured branding outside Terraform,
    review and back it up before adopting the release's client-specific style.
-3. Open the deployed user pool's **Users** tab in the Cognito console and
+3. For the profile follow-up, set `COINLEAF_ADMIN_EMAIL` in the private root
+   `.env`. The Users service adds the account identity columns and unique index
+   at startup on the existing PostgreSQL volume. Back up that volume before the
+   upgrade.
+4. Open the deployed user pool's **Users** tab in the Cognito console and
    compare the accounts privately with the approved inboxes. Remove confirmed
    dummy addresses from `allowed-emails.txt`. From `deploy/terraform`, run
    `./access.sh revoke "$dummy_email"` for each identified dummy email. For a
@@ -467,10 +478,17 @@ terraform output -raw web_url
 
 Complete the browser checks using approved mailboxes. Verify the invitation,
 first-time password setup, repeat sign-in, password reset, sign-out and
-rejection of a disabled user. Every publish rotates the proxy cookie key, so
-participants sign in again. To roll back, plan and apply the last known-good
-deployable commit using the same state and reviewed allowlist. Leave dummy
-accounts disabled and rerun the HTTPS and sign-in checks.
+rejection of a disabled user. Verify a regular account opens Home and cannot
+switch to Alex or Blair. Verify the designated administrator opens their own
+Home first, sees **Test profiles** in **Profile**, and can return from either
+test profile. Every publish rotates the proxy cookie key, so participants
+sign in again.
+
+After personal profiles have been created, roll back publicly only to a release
+with the same profile access checks. If emergency recovery requires the older
+shared-demo gateway, close public app and API ingress for the recovery window
+before publishing it. Use the same state and reviewed allowlist when
+redeploying, then rerun the HTTPS and sign-in checks.
 
 From the repository root, run `bash tests/test-cognito-access.sh` for the
 mocked invitation tests and `bash tests/ec2_auth.sh` for the local Docker
@@ -591,4 +609,4 @@ docker compose exec money-db psql -U money -d money -c 'SELECT id, description, 
 
 ## Deliberate demo boundaries
 
-This is a simulation, not a production ledger. Cognito controls access at the EC2 gateway. The simulation has no per-profile authorization, data retention policy, migration runner or distributed transaction outbox. Those are good follow-up additions once the APM data flow is verified. The code avoids putting user emails, transaction descriptions, amounts, or SQL statements in span attributes, so extending it does not accidentally make sensitive business data a default APM dimension.
+Use synthetic financial data in the simulation. Cognito and the EC2 gateway control access to personal profiles, and the Money service applies shared-space membership rules. The simulation has no data retention policy or centralized migration runner. The code keeps user emails, transaction descriptions, amounts, and SQL statements out of span attributes.

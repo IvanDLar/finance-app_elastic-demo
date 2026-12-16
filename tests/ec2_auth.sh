@@ -21,6 +21,11 @@ import json, sys
 services = json.load(sys.stdin)["services"]
 assert {k for k,v in services.items() if v.get("ports")} == {"caddy"}
 assert {str(p["published"]) for p in services["caddy"]["ports"]} == {"443", "80"}
+issuer = services["oauth2-proxy"]["environment"]["OAUTH2_PROXY_OIDC_ISSUER_URL"]
+assert services["external-communications"]["environment"]["COINLEAF_COGNITO_ISSUER"] == issuer
+assert services["money"]["environment"]["COINLEAF_COGNITO_ISSUER"] == issuer
+assert "--set-xauthrequest=true" in services["oauth2-proxy"]["command"]
+assert not any(flag.startswith("--user-id-claim=") for flag in services["oauth2-proxy"]["command"])
 for name in ("oauth2-proxy", "caddy"):
     print(services[name]["image"])
 print(*services["oauth2-proxy"]["command"], sep="\n")

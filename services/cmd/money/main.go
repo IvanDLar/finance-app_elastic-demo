@@ -76,7 +76,7 @@ func main() {
 	}
 	go gateway.runAnalyticsPublisher(ctx, envOr("ELASTICSEARCH_URL", "http://elasticsearch:9200"), envOr("ANALYTICS_INDEX", "finance-transactions"))
 	controller := NewMoneyController(gateway)
-	handler := NewMoneyHandler(controller, tel)
+	handler := NewMoneyHandler(controller, tel, os.Getenv("COINLEAF_COGNITO_ISSUER") != "")
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", tel.HTTP("GET /healthz", http.HandlerFunc(handler.Health)))
@@ -132,7 +132,7 @@ func (a *application) listTransactions(w http.ResponseWriter, r *http.Request) {
 func (a *application) getTransaction(w http.ResponseWriter, r *http.Request) {
 	ctx, span := a.tel.StartSpan(r.Context(), "money.transaction.get")
 	defer span.End()
-	result, err := a.lookupTransaction(ctx, r.PathValue("id"))
+	result, err := a.lookupTransaction(ctx, r.PathValue("id"), uuid.NullUUID{})
 	if errors.Is(err, sql.ErrNoRows) {
 		httpx.Error(w, http.StatusNotFound, "transaction not found")
 		return
@@ -170,7 +170,7 @@ func (a *application) updateTransaction(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	result, err := a.replaceTransaction(ctx, r.PathValue("id"), input)
+	result, err := a.replaceTransaction(ctx, r.PathValue("id"), input, uuid.NullUUID{})
 	if errors.Is(err, sql.ErrNoRows) {
 		httpx.Error(w, http.StatusNotFound, "transaction not found")
 		return
@@ -276,13 +276,13 @@ FROM transactions WHERE user_id = $1 ORDER BY transaction_date DESC, created_at 
 }
 
 // lookupTransaction maps one database row into a transaction entity.
-func (a *application) lookupTransaction(ctx context.Context, id string) (transaction, error) {
+func (a *application) lookupTransaction(ctx context.Context, id string, owner uuid.NullUUID) (transaction, error) {
 	ctx, span := a.dbSpan(ctx, "SELECT transaction")
 	defer span.End()
 	var result transaction
 	err := a.db.QueryRowContext(ctx, `
 SELECT id, user_id, description, payee, amount::text, currency, category, transaction_date::text, created_at, updated_at
-FROM transactions WHERE id = $1`, id).Scan(&result.ID, &result.UserID, &result.Description, &result.Payee, &result.Amount, &result.Currency, &result.Category, &result.TransactionDate, &result.CreatedAt, &result.UpdatedAt)
+FROM transactions WHERE id = $1 AND ($2::uuid IS NULL OR user_id = $2)`, id, owner).Scan(&result.ID, &result.UserID, &result.Description, &result.Payee, &result.Amount, &result.Currency, &result.Category, &result.TransactionDate, &result.CreatedAt, &result.UpdatedAt)
 	if err != nil {
 		span.RecordError(err)
 	}
@@ -300,14 +300,14 @@ RETURNING created_at, updated_at`, result.ID, result.UserID, result.Description,
 }
 
 // replaceTransaction updates a transaction and returns its database-authoritative state.
-func (a *application) replaceTransaction(ctx context.Context, id string, input transactionInput) (transaction, error) {
+func (a *application) replaceTransaction(ctx context.Context, id string, input transactionInput, owner uuid.NullUUID) (transaction, error) {
 	ctx, span := a.dbSpan(ctx, "UPDATE transaction")
 	defer span.End()
 	var result transaction
 	err := a.db.QueryRowContext(ctx, `
 UPDATE transactions SET description = $2, amount = $3, currency = $4, category = $5, transaction_date = $6, payee = COALESCE($7, payee), updated_at = NOW()
-WHERE id = $1
-RETURNING id, user_id, description, payee, amount::text, currency, category, transaction_date::text, created_at, updated_at`, id, input.Description, input.Amount, input.Currency, input.Category, input.TransactionDate, input.Payee).
+WHERE id = $1 AND ($8::uuid IS NULL OR user_id = $8)
+RETURNING id, user_id, description, payee, amount::text, currency, category, transaction_date::text, created_at, updated_at`, id, input.Description, input.Amount, input.Currency, input.Category, input.TransactionDate, input.Payee, owner).
 		Scan(&result.ID, &result.UserID, &result.Description, &result.Payee, &result.Amount, &result.Currency, &result.Category, &result.TransactionDate, &result.CreatedAt, &result.UpdatedAt)
 	if err != nil {
 		span.RecordError(err)

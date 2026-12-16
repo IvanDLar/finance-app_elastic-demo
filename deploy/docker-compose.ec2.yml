@@ -4,6 +4,12 @@ services:
     ports: !reset []
   external-communications:
     ports: !reset []
+    environment:
+      COINLEAF_COGNITO_ISSUER: ${OAUTH2_PROXY_OIDC_ISSUER_URL:?Missing Cognito issuer}
+      COINLEAF_ADMIN_EMAIL: ${COINLEAF_ADMIN_EMAIL:-}
+  money:
+    environment:
+      COINLEAF_COGNITO_ISSUER: ${OAUTH2_PROXY_OIDC_ISSUER_URL:?Missing Cognito issuer}
   otel-collector:
     ports: !reset []
   apm-server:
@@ -28,6 +34,7 @@ services:
       - --http-address=0.0.0.0:4180
       - --provider=oidc
       - --scope=openid email
+      - --set-xauthrequest=true
       - --redirect-url=https://${APP_HOST:?Missing host}/oauth2/callback
       - --whitelist-domain=${COGNITO_HOST:?Missing Cognito hostname}
       - --authenticated-emails-file=/etc/allowed-emails.txt

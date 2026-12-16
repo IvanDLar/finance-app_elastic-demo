@@ -1,6 +1,6 @@
 .nav { display:flex; align-items:center; justify-content:space-between; gap:2rem; min-height:76px; padding:0 4%; border-bottom:1px solid #e5e5e5; box-shadow:0 2px 4px #0000000a; }
 .nav button { border:0; background:none; font:inherit; cursor:pointer; }
-.nav .nav-greeting { color:var(--secondary); font-size:1.15rem; font-weight:700; }
+.nav .nav-greeting { color:var(--secondary); font-size:1.15rem; font-weight:700; min-width:0; max-width:25vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .nav-links { display:flex; align-items:center; justify-content:space-evenly; gap:clamp(2rem, 7vw, 7rem); margin-left:auto; }
 .nav-links button:hover { color:var(--primary); }
 .nav .nav-profile { display:grid; place-items:center; width:38px; height:38px; margin-left:clamp(1rem,4vw,4rem); border-radius:50%; color:var(--primary); background:#f1eaff; }
@@ -10,7 +10,7 @@
 .panel form { display:grid; gap:1rem; }
 .panel label { display:grid; gap:.4rem; }
 .panel input,.panel select { padding:.7rem; border:1px solid #aaa; border-radius:8px; width:100%; }
-.profile-panel > p { margin:.5rem 0; }
+.profile-panel > p { margin:.5rem 0; overflow-wrap:anywhere; }
 .profile-panel > .actions { margin-top:1rem; }
 .api-explorer { display:grid; gap:1rem; margin-top:2rem; padding-top:1.5rem; border-top:1px solid #eee; }
 .api-explorer h2 { color:var(--text); margin-bottom:.35rem; }
@@ -124,3 +124,23 @@
 .nav-shared-mobile { display:none; }
 @media(max-width:600px) { .nav .nav-shared-mobile { display:block; padding:8px 10px; border-radius:9px; background:#edf3ee; color:#254b34; font-size:11px; font-weight:700; white-space:nowrap; } }
 @media(max-width:1000px) and (min-width:601px) { .nav-links { gap:clamp(.6rem,2vw,1.4rem); } .nav .nav-profile { margin-left:clamp(.5rem,2vw,1rem); } }
+
+.test-profile-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: .75rem 4%;
+  background: #f0ebff;
+  color: #4e13bb;
+  font-weight: 700;
+}
+.test-profile-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem;
+  margin-top: 1rem;
+}
+.test-profile-list h2 {
+  width: 100%;
+}
