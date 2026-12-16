@@ -39,6 +39,8 @@ pool=$(terraform output -raw cognito_user_pool_id)
 region=$(terraform output -raw aws_region)
 [[ $pool == "$region"_* ]] || fail 'Check Terraform pool and region outputs.'
 args=(--region "$region" --user-pool-id "$pool" --username "$email")
+profile=$(terraform output -raw cognito_profile)
+if [[ -n $profile ]]; then args+=(--profile "$profile"); fi
 if [[ $1 == revoke ]]; then
   aws cognito-idp admin-disable-user "${args[@]}"
   echo 'Disabled in Cognito. Remove this email from allowed-emails.txt and apply Terraform to invalidate existing proxy sessions.'

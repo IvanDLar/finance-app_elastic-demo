@@ -1,3 +1,25 @@
+variable "cognito_profile" {
+  description = "Optional AWS CLI profile for Cognito only. Leave empty to use the deployment credentials."
+  type        = string
+  default     = ""
+}
+
+data "aws_caller_identity" "deployment" {}
+
+provider "aws" {
+  alias               = "cognito"
+  region              = var.region
+  profile             = var.cognito_profile == "" ? null : var.cognito_profile
+  allowed_account_ids = [data.aws_caller_identity.deployment.account_id]
+  default_tags {
+    tags = { Project = "coinleaf" }
+  }
+}
+
+output "cognito_profile" {
+  value = var.cognito_profile
+}
+
 variable "app_hostname" {
   description = "Optional lowercase DNS name pointing to the Elastic IP. Leave empty to use the IP certificate."
   type        = string
@@ -20,6 +42,7 @@ locals {
 }
 
 resource "aws_cognito_user_pool" "demo" {
+  provider                 = aws.cognito
   name                     = "coinleaf-demo"
   username_attributes      = ["email"]
   auto_verified_attributes = ["email"]
@@ -55,11 +78,13 @@ resource "aws_cognito_user_pool" "demo" {
 }
 
 resource "aws_cognito_user_pool_domain" "login" {
+  provider     = aws.cognito
   domain       = "coinleaf-${lower(substr(sha256(aws_cognito_user_pool.demo.id), 0, 24))}"
   user_pool_id = aws_cognito_user_pool.demo.id
 }
 
 resource "aws_cognito_user_pool_client" "web" {
+  provider                             = aws.cognito
   name                                 = "coinleaf-oauth2-proxy"
   user_pool_id                         = aws_cognito_user_pool.demo.id
   generate_secret                      = true

@@ -334,7 +334,7 @@ default region is us-east-1. The deployment uses a default VPC and public
 subnet, one Ubuntu 24.04 t3.large, a 40 GiB encrypted root disk, an Elastic
 IP, an EC2 key pair and a security group. Retain existing EC2 deployment
 permissions. An IAM administrator can add the [Cognito policy](deploy/terraform/cognito-iam.json)
-to the deployment identity. Review the region and tag permissions first.
+to a dedicated Cognito manager in the same AWS account. Review the region and tag permissions first.
 The policy grants management of pools tagged `Project=coinleaf` and allows
 setting this tag. Use a dedicated demo account or narrow permissions to the
 specific pool after creation.
@@ -344,6 +344,10 @@ cd deploy/terraform
 export PATH="$PWD/.terraform/bin:$PATH"
 export AWS_PROFILE=default
 ./prepare.sh
+# For a separate Cognito manager, configure this profile once.
+aws configure --profile demo-cognito
+# Set cognito_profile = "demo-cognito" in terraform.tfvars
+${EDITOR:-nano} terraform.tfvars
 umask 077
 touch allowed-emails.txt
 chmod 600 allowed-emails.txt
@@ -353,6 +357,12 @@ terraform plan
 terraform apply
 terraform output -raw web_url
 ```
+
+Keep the default profile for EC2. Terraform uses the named profile for the
+pool, domain and client, and checks that both profiles use the same AWS account.
+The invitation script reads the profile from the last applied Terraform outputs.
+If one identity manages everything, skip the named profile setup and omit
+`cognito_profile`. Never put AWS secrets in Terraform variables.
 
 Use **one email per line**, with no comments, wildcards or display names.
 An empty file denies everyone. Keep the file, SSH key, state, backups and
