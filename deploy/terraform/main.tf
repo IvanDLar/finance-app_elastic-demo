@@ -78,6 +78,13 @@ resource "aws_security_group" "web" {
     cidr_blocks = [var.web_cidr]
   }
   ingress {
+    description = "Caddy HTTPS"
+    protocol    = "tcp"
+    from_port   = 443
+    to_port     = 443
+    cidr_blocks = [var.web_cidr]
+  }
+  ingress {
     description = "Deployment SSH"
     protocol    = "tcp"
     from_port   = 22
@@ -126,6 +133,11 @@ resource "terraform_data" "release" {
   triggers_replace = [
     aws_instance.app.id,
     aws_eip.web.public_ip,
+    local.app_host,
+    aws_cognito_user_pool_client.web.id,
+    local.cognito_host,
+    local.allowlist_hash,
+    filesha256("${path.module}/access.sh"),
     filesha256("${path.module}/publish.sh"),
     filesha256("${path.module}/install.sh"),
     filesha256("${path.module}/../docker-compose.ec2.yml"),
@@ -134,12 +146,26 @@ resource "terraform_data" "release" {
     sha256(jsonencode({ for name in local.runtime_files : name => filesha256("${path.module}/../../${name}") })),
   ]
 
+  lifecycle {
+    precondition {
+      condition     = local.allowlist_hash != ""
+      error_message = "Create deploy/terraform/allowed-emails.txt, one address per line. An empty file denies everyone."
+    }
+  }
+
   provisioner "local-exec" {
     working_dir = path.module
     command     = "bash publish.sh"
     environment = {
-      PUBLIC_IP   = aws_eip.web.public_ip
-      INSTANCE_ID = aws_instance.app.id
+      APP_HOST                     = local.app_host
+      COGNITO_HOST                 = local.cognito_host
+      COGNITO_LOGOUT_URL_ENCODED   = urlencode(local.logout_url)
+      OAUTH2_PROXY_OIDC_ISSUER_URL = "https://${aws_cognito_user_pool.demo.endpoint}"
+      OAUTH2_PROXY_CLIENT_ID       = aws_cognito_user_pool_client.web.id
+      OAUTH2_PROXY_CLIENT_SECRET   = sensitive(aws_cognito_user_pool_client.web.client_secret)
+      ALLOWLIST_SHA256             = local.allowlist_hash
+      PUBLIC_IP                    = aws_eip.web.public_ip
+      INSTANCE_ID                  = aws_instance.app.id
     }
   }
 }
@@ -159,7 +185,7 @@ locals {
 }
 
 output "web_url" {
-  value      = "http://${aws_eip.web.public_ip}"
+  value      = local.app_origin
   depends_on = [terraform_data.release]
 }
 
