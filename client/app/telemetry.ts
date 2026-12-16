@@ -49,6 +49,9 @@ export async function tracedFetch(path: string, init: RequestInit = {}, operatio
     let response: Response;
     try {
       response = await fetch(url, { ...init, headers });
+      if (response.status === 401 && process.env.NEXT_PUBLIC_COGNITO_ENABLED === 'true' && url.origin === window.location.origin) {
+        window.location.replace('/');
+      }
       httpSpan.setAttribute('http.response.status_code', response.status);
       if (response.status >= 400) {
         httpSpan.setStatus({ code: SpanStatusCode.ERROR });

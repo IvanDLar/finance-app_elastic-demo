@@ -19,6 +19,17 @@ import formStyles from './Components/AddTransactionWidget/AddTransactionWidget.m
 import { apiFetch } from './telemetry';
 import type { Categories } from './Types/Categories';
 
+const cognitoEnabled = process.env.NEXT_PUBLIC_COGNITO_ENABLED === 'true';
+
+function endCognitoSession() {
+  localStorage.removeItem('coinleaf-demo-user');
+  const form = document.createElement('form');
+  form.method = 'post';
+  form.action = '/logout';
+  document.body.appendChild(form);
+  form.submit();
+}
+
 type User = { id: string; display_name: string; email: string };
 type Tx = { id: string; user_id: string; description: string; payee: string; amount: string; currency: string; category: string; transaction_date: string };
 type Form = { title: string; payee: string; amount: string; income: boolean; category: string; date: string; currency: string };
@@ -251,7 +262,9 @@ export default function Home() {
     } catch(e) { if (session === sessionGeneration.current) setError(e instanceof Error ? e.message : 'Unable to save'); } finally { if (session === sessionGeneration.current) setSaving(false); }
   }
   async function remove(id: string) { const session = sessionGeneration.current; setError(''); try { await apiFetch(`/transactions/${encodeURIComponent(id)}`, {method:'DELETE'}, 'transactions.delete'); if (session === sessionGeneration.current) { setSelected(null); setView(detailOrigin); } } catch(e) { if (session === sessionGeneration.current) setError(e instanceof Error ? e.message : 'Unable to delete'); } }
-  function logout() { sessionGeneration.current++; requestGeneration.current++; transactionAttempt.current=null; localStorage.removeItem('coinleaf-demo-user'); setUser(''); setDashboard(null); setRecentPage(1); setRecentPageSize(10); setDraftPageSize(10); setPreferencesSaved(false); setPreferencesError(''); setDetailOrigin('dashboard'); setSelected(null); setSharedSpaces([]); setSharedFocus({spaceId:'',transactionId:null,nonce:sharedFocus.nonce+1}); setForm(empty()); setFormTargetSpaceId('personal'); setFormReturnSpaceId(null); setEditing(''); setLoading(false); setSaving(false); setView('dashboard'); }
+  function logout() {
+    if (cognitoEnabled) return endCognitoSession();
+    sessionGeneration.current++; requestGeneration.current++; transactionAttempt.current=null; localStorage.removeItem('coinleaf-demo-user'); setUser(''); setDashboard(null); setRecentPage(1); setRecentPageSize(10); setDraftPageSize(10); setPreferencesSaved(false); setPreferencesError(''); setDetailOrigin('dashboard'); setSelected(null); setSharedSpaces([]); setSharedFocus({spaceId:'',transactionId:null,nonce:sharedFocus.nonce+1}); setForm(empty()); setFormTargetSpaceId('personal'); setFormReturnSpaceId(null); setEditing(''); setLoading(false); setSaving(false); setView('dashboard'); }
   function addTransaction() { setForm(empty()); setEditing(''); setFormTargetSpaceId('personal'); setFormReturnSpaceId(null); setView('form'); }
   function cancelTransaction() {
     if (formReturnSpaceId) {
@@ -264,8 +277,8 @@ export default function Home() {
   return <>
     <nav className="nav" aria-label="Main navigation"><button type="button" className="nav-greeting" onClick={()=>setView('dashboard')}>{active ? `Hi, ${active.display_name.split(' ')[0]}` : 'Coinleaf'}</button>{user && <><div className="nav-links"><button type="button" onClick={()=>setView('dashboard')}>Home</button><button type="button" onClick={()=>setView('transactions')}>Transactions</button><button type="button" onClick={()=>setView('store')}>Store</button><button type="button" onClick={()=>setView('spaces')}>Shared Spending</button></div><button type="button" className="nav-shared-mobile" onClick={()=>setView('spaces')}>Shared Spending</button><NotificationBell userId={user} users={users} onOpenComment={(spaceId,transactionId)=>{setSharedFocus(previous=>({spaceId,transactionId,nonce:previous.nonce+1}));setView('spaces');}}/><button type="button" className="nav-profile" aria-label="Profile" onClick={()=>setView('profile')}><PersonOutlineIcon /></button></>}</nav>
     {error && view !== 'spaces' && <p role="alert" className="notice error">{error}</p>}
-    {!user ? <section className="panel"><h1>Welcome to Coinleaf</h1><p>Mock login for local development. No password or security is provided.</p>{loading ? <p>Loading users…</p> : users.length === 0 ? <p>No users available. Check that the API is running and a user is seeded.</p> : <form onSubmit={e=>{e.preventDefault();localStorage.setItem('coinleaf-demo-user',choice);setUser(choice);}}><label>Choose a local user<select value={choice} onChange={e=>setChoice(e.target.value)}>{users.map(u=><option value={u.id} key={u.id}>{u.display_name} ({u.email})</option>)}</select></label><button className="button">Continue</button></form>}</section>
-    : view === 'profile' ? <section className="panel profile-panel"><h1>Profile</h1><p>{active?.display_name}</p><p>{active?.email}</p><p>Mock local session</p><div className="actions"><button className="button" onClick={()=>setView('dashboard')}>Back</button><button className="button secondary" onClick={()=>{setDraftPageSize(recentPageSize);setPreferencesSaved(false);setView('preferences');}}>Preferences</button><button className="button secondary" onClick={logout}>Log out</button></div><ApiExplorer userId={user}/></section>
+    {!user ? <section className="panel"><h1>Welcome to Coinleaf</h1><p>{cognitoEnabled ? 'Signed in with Amazon Cognito. Choose a shared demo profile to continue.' : 'Mock login for local development. No password or security is provided.'}</p>{loading ? <p>Loading users…</p> : users.length === 0 ? <p>No users available. Check that the API is running and a user is seeded.</p> : <form onSubmit={e=>{e.preventDefault();localStorage.setItem('coinleaf-demo-user',choice);setUser(choice);}}><label>{cognitoEnabled ? 'Demo profile' : 'Choose a local user'}<select value={choice} onChange={e=>setChoice(e.target.value)}>{users.map(u=><option value={u.id} key={u.id}>{u.display_name} ({u.email})</option>)}</select></label><button className="button">Continue</button></form>}{cognitoEnabled && <button className="button secondary" onClick={logout}>Log out</button>}</section>
+    : view === 'profile' ? <section className="panel profile-panel"><h1>Profile</h1><p>{active?.display_name}</p><p>{active?.email}</p><p>{cognitoEnabled ? 'Shared demo profile' : 'Mock local session'}</p>{cognitoEnabled && <button className="button secondary" onClick={()=>{localStorage.removeItem('coinleaf-demo-user');window.location.reload();}}>Switch profile</button>}<div className="actions"><button className="button" onClick={()=>setView('dashboard')}>Back</button><button className="button secondary" onClick={()=>{setDraftPageSize(recentPageSize);setPreferencesSaved(false);setView('preferences');}}>Preferences</button><button className="button secondary" onClick={logout}>Log out</button></div><ApiExplorer userId={user}/></section>
     : view === 'preferences' ? <section className="panel">
       <h1>Preferences</h1>
       <form onSubmit={savePreferences}>
