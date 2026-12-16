@@ -1,0 +1,13 @@
+:80 {
+  handle /api/* {
+    reverse_proxy external-communications:8080
+  }
+
+  handle /v1/traces* {
+    reverse_proxy otel-collector:4318
+  }
+
+  handle {
+    reverse_proxy client-ui:3000
+  }
+}

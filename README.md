@@ -297,6 +297,56 @@ docker-compose.yml         Full local topology
 
 ## Useful development commands
 
+## Single-host EC2 deployment
+
+The repository includes [`deploy/ec2-deploy.sh`](deploy/ec2-deploy.sh), which
+creates or updates one Amazon Linux 2023 EC2 instance, installs Docker Compose,
+uploads the runtime environment, and starts the existing stack with a Caddy
+reverse proxy. The public web app is served on port 80. Internal
+service, database, Kafka, Elasticsearch, Kibana, and OTLP ports remain behind
+the instance security group.
+
+The script uses the default VPC and subnet in the selected region. It opens SSH
+only to `SSH_CIDR` and opens HTTP/HTTPS to the internet. The default instance
+type is `t3.large`, which can be changed for the workload. The script does not
+create an Elastic IP, so associate one if the public address must survive an
+instance replacement.
+
+The AWS identity running the script needs permission to read the Amazon Linux
+AMI parameter and describe VPCs, subnets, security groups, and instances. A new
+deployment also needs permission to create a security group, authorize its
+ingress rules, and launch and tag an instance.
+
+Push the branch or tag you want to deploy, then run the script from the
+repository checkout:
+
+```bash
+AWS_REGION=us-east-1 \
+KEY_NAME=your-ec2-key \
+SSH_KEY_PATH=~/.ssh/your-ec2-key.pem \
+SSH_CIDR=203.0.113.10/32 \
+DEPLOY_REF=main \
+./deploy/ec2-deploy.sh
+```
+
+Set `DEPLOY_ENV_FILE` to a deployment `.env` file when using Elastic Cloud
+endpoints and API keys. The file is copied to `/opt/finance-app/.env` on the
+instance, so keep it out of Git. To redeploy an existing host, provide its
+instance ID:
+
+```bash
+INSTANCE_ID=i-0123456789abcdef0 \
+AWS_REGION=us-east-1 KEY_NAME=your-ec2-key \
+SSH_KEY_PATH=~/.ssh/your-ec2-key.pem \
+DEPLOY_REF=main ./deploy/ec2-deploy.sh
+```
+
+The script prints the web URL and SSH command after the Compose health checks
+are running. The initial endpoint is HTTP by public IP. For automatic HTTPS,
+set a DNS name to the instance or an Elastic IP, update `deploy/Caddyfile`
+with that hostname, and expose port 443 in `deploy/docker-compose.ec2.yml`
+before redeploying.
+
 ### Transaction integration and load tests
 
 The opt-in `load-test` profile runs a traffic generator against the real

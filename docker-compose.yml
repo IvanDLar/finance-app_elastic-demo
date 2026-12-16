@@ -35,8 +35,8 @@ services:
     build:
       context: ./client
       args:
-        NEXT_PUBLIC_API_BASE_URL: http://localhost:8080/api
-        NEXT_PUBLIC_OTEL_TRACES_ENDPOINT: http://localhost:4318/v1/traces
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8080/api}
+        NEXT_PUBLIC_OTEL_TRACES_ENDPOINT: ${NEXT_PUBLIC_OTEL_TRACES_ENDPOINT:-http://localhost:4318/v1/traces}
     ports:
       - "3000:3000"
     depends_on:
@@ -59,6 +59,7 @@ services:
       OTEL_SERVICE_NAME: external-communications
       OTEL_RESOURCE_ATTRIBUTES: deployment.environment=local,service.version=0.1.0
       LOG_PATH: /var/log/apps/external/application.json
+      CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:3000}
     ports:
       - "8080:8080"
     volumes:

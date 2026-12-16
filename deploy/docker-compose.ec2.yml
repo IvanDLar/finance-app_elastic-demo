@@ -1,0 +1,21 @@
+services:
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      client-ui:
+        condition: service_started
+      external-communications:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+
+volumes:
+  caddy-data:
+  caddy-config:
