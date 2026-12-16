@@ -32,18 +32,6 @@ type cancelRequest struct {
 	UserID string `json:"user_id"`
 }
 
-func (a *application) httpWithoutQuery(operation string, handler http.Handler) http.Handler {
-	wrapped := a.tel.HTTP(operation, handler)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		clone := r.Clone(r.Context())
-		u := *r.URL
-		u.RawQuery = ""
-		clone.URL = &u
-		clone.RequestURI = u.EscapedPath()
-		wrapped.ServeHTTP(w, clone)
-	})
-}
-
 func (a *application) storeProducts(w http.ResponseWriter, r *http.Request) {
 	a.forward(w, r, "gateway.store.products", http.MethodGet, a.paymentsURL+"/v1/store/products", nil)
 }

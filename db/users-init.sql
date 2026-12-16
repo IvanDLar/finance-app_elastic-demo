@@ -3,6 +3,7 @@ CREATE TABLE users (
   email TEXT NOT NULL UNIQUE,
   display_name TEXT NOT NULL,
   tier TEXT NOT NULL DEFAULT 'standard',
+  recent_page_size SMALLINT NOT NULL DEFAULT 10 CHECK (recent_page_size IN (5,10,25,50)),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

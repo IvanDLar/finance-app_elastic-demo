@@ -31,7 +31,8 @@ function signIn(actor: string) {
   localStorage.setItem('coinleaf-demo-user', actor);
   api.mockImplementation(async (path, init) => {
     if (path === '/users') return directory;
-    if (path.startsWith('/transactions?')) return [];
+    if (path === '/me/preferences') return { recent_page_size: 10 };
+    if (path === '/transactions/query') return { items: [], currencies: ['USD'], page: 1, page_size: 10, total: 0, total_income: '0', total_expenses: '0', expenses_by_category: [], period_count: 0, income_count: 0, expense_count: 0 };
     if (path === '/notifications') return { items: [], unread_count: 0 };
     if (path === '/shared-spaces') return [home];
     if (path === '/shared-spaces/family') return home;
@@ -59,8 +60,8 @@ test('the personal form defaults to personal and can send a single entry to a sh
   fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Groceries' } });
   fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '24.90' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save transaction' }));
-  await waitFor(() => expect(api.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
-  const creates = api.mock.calls.filter(([, init]) => init?.method === 'POST');
+  await waitFor(() => expect(api.mock.calls.some(([path, init]) => path === ledger && init?.method === 'POST')).toBe(true));
+  const creates = api.mock.calls.filter(([path, init]) => path === ledger && init?.method === 'POST');
   expect(creates).toHaveLength(1);
   const [path, init] = creates[0];
   expect(path).toBe(ledger);
@@ -167,7 +168,8 @@ test('late responses from the previous account cannot populate the new account',
   api.mockImplementation(async (path, init) => {
     const actor = new Headers(init?.headers).get('X-Demo-User-ID');
     if (path === '/users') return directory;
-    if (path.startsWith('/transactions?')) return [];
+    if (path === '/me/preferences') return { recent_page_size: 10 };
+    if (path === '/transactions/query') return { items: [], currencies: ['USD'], page: 1, page_size: 10, total: 0, total_income: '0', total_expenses: '0', expenses_by_category: [], period_count: 0, income_count: 0, expense_count: 0 };
     if (path === '/shared-spaces') return actor === 'alex' ? pendingSpaces : [];
     if (path === '/notifications') return { items: [], unread_count: actor === 'alex' ? 3 : 0 };
     throw new Error('Unexpected request to ' + path);

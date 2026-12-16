@@ -32,6 +32,7 @@ type Service struct {
 	Logger   *slog.Logger
 	Tracer   trace.Tracer
 	requests metric.Int64Counter
+	failures metric.Int64Counter
 	duration metric.Float64Histogram
 	shutdown func(context.Context) error
 	database postgresIdentity
@@ -78,13 +79,17 @@ func New(ctx context.Context, serviceName string) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	failures, err := meter.Int64Counter("finance.operation.error.count", metric.WithDescription("Failed finance operations by bounded reason"))
+	if err != nil {
+		return nil, err
+	}
 	duration, err := meter.Float64Histogram("http.server.request.duration", metric.WithUnit("ms"), metric.WithDescription("HTTP request duration"))
 	if err != nil {
 		return nil, err
 	}
 
 	return &Service{
-		Logger: logger, Tracer: tracerProvider.Tracer(serviceName), requests: requests, duration: duration,
+		Logger: logger, Tracer: tracerProvider.Tracer(serviceName), requests: requests, failures: failures, duration: duration,
 		shutdown: func(shutdownCtx context.Context) error {
 			return errors.Join(meterProvider.Shutdown(shutdownCtx), tracerProvider.Shutdown(shutdownCtx), closeLog())
 		},
@@ -161,6 +166,27 @@ func (s *Service) Fail(ctx context.Context, span trace.Span, message string, err
 	span.RecordError(err)
 	span.SetStatus(codes.Error, message)
 	s.Log(ctx, slog.LevelError, message, "error", err.Error())
+}
+
+// OperationError accepts only static operation and reason labels. Database errors
+// and request values can contain financial data, so never export their raw text.
+func (s *Service) OperationError(ctx context.Context, operation, reason string) {
+	span := trace.SpanFromContext(ctx)
+	span.SetStatus(codes.Error, reason)
+	span.SetAttributes(attribute.String("error.type", reason))
+	s.failures.Add(ctx, 1, metric.WithAttributes(attribute.String("operation", operation), attribute.String("reason", reason)))
+	s.Log(ctx, slog.LevelError, "finance operation failed", "operation", operation, "reason", reason)
+}
+
+// HTTPWithoutQuery strips unneeded parameters before automatic instrumentation.
+func (s *Service) HTTPWithoutQuery(operation string, handler http.Handler) http.Handler {
+	wrapped := s.HTTP(operation, handler)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		clone := r.Clone(r.Context())
+		clone.URL.RawQuery = ""
+		clone.RequestURI = clone.URL.EscapedPath()
+		wrapped.ServeHTTP(w, clone)
+	})
 }
 
 // SetHTTPStatus attaches an upstream or proxied response status to the active span.

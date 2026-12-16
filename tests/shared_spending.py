@@ -101,6 +101,7 @@ class SharedSpending(unittest.TestCase):
             cls.sql(name, schema)
             if name == "users":
                 if os.getenv("TEST_EXISTING_VOLUME") == "1":
+                    cls.sql(name, "ALTER TABLE users DROP COLUMN IF EXISTS recent_page_size")
                     cls.sql(name, f"DELETE FROM users WHERE id='{B}'")
                 cls.sql(name, f"INSERT INTO users (id,email,display_name) VALUES "
                               f"('{C}','casey@example.test','Casey')")
@@ -140,6 +141,77 @@ class SharedSpending(unittest.TestCase):
         self.assertIn(A, [user["id"] for user in users])
         rows = self.request(None, "/transactions?user_id=" + A)
         self.assertEqual(["Existing row"], [row["description"] for row in rows])
+
+    def test_recent_preferences(self):
+        path = "/me/preferences"
+        for actor in (A, B):
+            self.assertEqual({"recent_page_size": 10}, self.request(actor, path))
+        for invalid in (0, 11, 500):
+            self.request(A, path, "PATCH", {"recent_page_size": invalid}, (400,))
+        for size in (5, 25, 50, 10):
+            saved = {"recent_page_size": size}
+            self.assertEqual(saved, self.request(A, path, "PATCH", saved))
+            self.assertEqual(saved, self.request(A, path))
+            self.assertEqual(10, self.request(B, path)["recent_page_size"])
+        self.request(None, path, expected=(400,))
+        self.request(key(), path, expected=(404,))
+
+    def test_transaction_insights(self):
+        path = "/transactions/query"
+
+        def query(**options):
+            return self.request(C, path, "POST", {"direction": "asc", **options})
+
+        self.request(None, path, "POST", {}, (400,))
+        self.request(key(), path, "POST", {}, (404,))
+        for invalid in ({"sort": "unknown"}, {"from": "2026-02-30"},
+                        {"min_amount": "90", "max_amount": "10"}, {"page_size": 44}):
+            self.request(C, path, "POST", invalid, (400,))
+        self.assertEqual([], query()["items"])
+        self.sql("money", f"""
+            INSERT INTO transactions (id,user_id,description,payee,amount,currency,category,transaction_date)
+            VALUES ('{key()}','{C}','Opening','',500,'USD','Income','2025-12-31'),
+                   ('{key()}','{C}','Ignore','',300,'EUR','Income','2026-01-01');
+            INSERT INTO transactions (id,user_id,description,payee,amount,currency,category,transaction_date,created_at)
+            SELECT gen_random_uuid(),'{C}','Groceries ' || n,
+                   CASE WHEN n=3 THEN 'A%_Market' ELSE 'Shop' END,
+                   -n,'USD','Groceries','2026-01-01'::date + (n-1)/2,
+                   '2026-01-01'::timestamptz + n * INTERVAL '1 minute'
+            FROM generate_series(1,11) n
+        """)
+        options = {"from": "2026-01-01", "to": "2026-01-31", "page_size": 5}
+        first = query(**options)
+        self.assertEqual(["Groceries " + str(i) for i in range(1, 6)],
+                         [item["description"] for item in first["items"]])
+        self.assertEqual(11, first["period_count"])
+        self.assertEqual(500, float(first["opening_balance"]))
+        self.assertEqual(434, float(first["points"][-1]["balance"]))
+        self.assertEqual(6, len(first["points"]))
+        self.assertEqual(66, float(first["total_expenses"]))
+        self.assertEqual({"EUR", "USD"}, set(first["currencies"]))
+        self.assertEqual("Groceries 11", query(**options, sort="amount")["items"][0]["description"])
+        last = query(**options, page=999)
+        self.assertEqual((3, 1), (last["page"], len(last["items"])))
+        self.request(None, "/transactions/" + last["items"][0]["id"], "DELETE", expected=(204,))
+        self.assertEqual(2, query(**options, page=3)["page"])
+        subset = query(**options, search="groc", category="Groceries", payee="%_",
+                       min_amount="2.50", max_amount="3.00", kind="expense")
+        self.assertEqual(1, subset["total"])
+        self.assertEqual(-3, float(subset["subtotal"]))
+        self.assertEqual(55, float(subset["total_expenses"]))
+        self.assertEqual(445, float(subset["points"][-1]["balance"]))
+        empty = query(**options, kind="income", page=2)
+        self.assertEqual((1, 0), (empty["page"], empty["total"]))
+        self.assertEqual(300, float(query(currency="EUR")["total_income"]))
+        self.sql("money", f"""
+            INSERT INTO transactions (id,user_id,description,amount,currency,transaction_date)
+            SELECT gen_random_uuid(),'{C}',repeat('x', 25000),1,'USD','2024-01-01'
+            FROM generate_series(1,50)
+        """)
+        # Even a page larger than the old gateway's 1 MiB cap must remain valid JSON.
+        large = query(to="2024-01-01", page_size=50)
+        self.assertEqual(50, len(large["items"]))
+        self.assertEqual(25000, len(large["items"][-1]["description"]))
 
     def test_membership(self):
         self.request(None, "/shared-spaces", expected=(400,))

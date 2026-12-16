@@ -19,9 +19,10 @@ export function TransactionAmount({ transaction }: { transaction: TransactionRec
   return <span className={`transaction-amount ${amount < 0 ? 'expense' : 'income'}`}>{amount < 0 ? '−' : '+'}{formatted}</span>;
 }
 
-export function TransactionCards({ transactions, onSelect, subtitleFor }: { transactions: TransactionRecord[]; onSelect: (transaction: TransactionRecord) => void; subtitleFor?: (transaction: TransactionRecord) => string }) {
+export function TransactionCards({ transactions, onSelect, subtitleFor, preserveOrder = false }: { transactions: TransactionRecord[]; onSelect: (transaction: TransactionRecord) => void; subtitleFor?: (transaction: TransactionRecord) => string; preserveOrder?: boolean }) {
   const groups = new Map<string, TransactionRecord[]>();
-  [...transactions].sort((a, b) => b.transaction_date.localeCompare(a.transaction_date)).forEach(transaction => {
+  const ordered = preserveOrder ? transactions : [...transactions].sort((a, b) => b.transaction_date.localeCompare(a.transaction_date));
+  ordered.forEach(transaction => {
     const date = transaction.transaction_date.slice(0, 10);
     groups.set(date, [...(groups.get(date) || []), transaction]);
   });

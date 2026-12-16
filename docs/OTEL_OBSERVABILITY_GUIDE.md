@@ -625,6 +625,24 @@ This sequence keeps instrumentation readable in the business code while
 centralizing exporter, metric, log, and propagation mechanics in one shared
 helper.
 
+## Transaction queries and profile preferences
+
+Dashboard pagination and the Transactions page send JSON filters to
+`POST /api/transactions/query`. Profile preferences use
+`GET /api/me/preferences` and `PATCH /api/me/preferences`. The browser, gateway,
+domain service, and PostgreSQL operations propagate the W3C trace context.
+
+Use `http.server.request.count` and `http.server.request.duration` to track
+traffic and latency by route and status. The `finance.operation.error.count`
+counter adds a bounded `operation` and `reason` for failures such as rejected
+filters, invalid page sizes, database errors, and unavailable services. Group
+that counter by service when investigating a distributed failure.
+
+Find the corresponding `finance operation failed` JSON log and use its
+`trace_id` to open the distributed trace. The `span_id` identifies the span
+that logged the failure. Logs and spans use fixed reason codes and omit
+filter values, user IDs, transaction details, and raw database error text.
+
 ## Kafka payment traces
 
 The gateway's `payments.enqueue` producer and the payment service's

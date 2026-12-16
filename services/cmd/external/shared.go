@@ -49,7 +49,7 @@ func (a *application) registerSharedRoutes(mux *http.ServeMux) {
 		"GET /api/notifications",
 		"POST /api/notifications/{notificationID}/read",
 	} {
-		mux.Handle(pattern, a.httpWithoutQuery(pattern, http.HandlerFunc(a.sharedRequest)))
+		mux.Handle(pattern, a.tel.HTTPWithoutQuery(pattern, http.HandlerFunc(a.sharedRequest)))
 	}
 }
 

@@ -81,6 +81,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", tel.HTTP("GET /healthz", http.HandlerFunc(handler.Health)))
 	mux.Handle("GET /v1/transactions", tel.HTTP("GET /v1/transactions", http.HandlerFunc(handler.List)))
+	mux.Handle("POST /v1/transactions/query", tel.HTTPWithoutQuery("POST /v1/transactions/query", http.HandlerFunc(gateway.queryTransactions)))
 	mux.Handle("POST /v1/transactions", tel.HTTP("POST /v1/transactions", http.HandlerFunc(handler.Create)))
 	mux.Handle("GET /v1/transactions/{id}", tel.HTTP("GET /v1/transactions/{id}", http.HandlerFunc(handler.Get)))
 	mux.Handle("PATCH /v1/transactions/{id}", tel.HTTP("PATCH /v1/transactions/{id}", http.HandlerFunc(handler.Update)))

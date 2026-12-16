@@ -31,6 +31,10 @@ func main() {
 		panic(fmt.Errorf("connect users database: %w", err))
 	}
 	defer gateway.Close()
+	if _, err := gateway.db.ExecContext(ctx, `ALTER TABLE users ADD COLUMN IF NOT EXISTS recent_page_size SMALLINT NOT NULL DEFAULT 10 CHECK (recent_page_size IN (5,10,25,50))`); err != nil {
+		tel.OperationError(ctx, "preferences.migrate", "database_unavailable")
+		panic("unable to initialize user preferences")
+	}
 	// Existing demo volumes predate the second account in users-init.sql.
 	if _, err := gateway.db.ExecContext(ctx, `INSERT INTO users (id, email, display_name)
 		VALUES ('00000000-0000-0000-0000-000000000002', 'blair@example.test', 'Blair Chen')
@@ -41,6 +45,9 @@ func main() {
 	handler := NewUsersHandler(controller, tel)
 
 	mux := http.NewServeMux()
+	for _, pattern := range []string{"GET /v1/me/preferences", "PATCH /v1/me/preferences"} {
+		mux.Handle(pattern, tel.HTTPWithoutQuery(pattern, http.HandlerFunc(handler.Preferences)))
+	}
 	mux.Handle("GET /healthz", tel.HTTP("GET /healthz", http.HandlerFunc(handler.Health)))
 	mux.Handle("GET /v1/users", tel.HTTP("GET /v1/users", http.HandlerFunc(handler.List)))
 	mux.Handle("POST /v1/users", tel.HTTP("POST /v1/users", http.HandlerFunc(handler.Create)))
