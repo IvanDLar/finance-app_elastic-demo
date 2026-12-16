@@ -136,8 +136,6 @@ resource "terraform_data" "release" {
     local.app_host,
     aws_cognito_user_pool_client.web.id,
     local.cognito_host,
-    local.allowlist_hash,
-    filesha256("${path.module}/access.sh"),
     filesha256("${path.module}/publish.sh"),
     filesha256("${path.module}/install.sh"),
     filesha256("${path.module}/../docker-compose.ec2.yml"),
@@ -149,13 +147,6 @@ resource "terraform_data" "release" {
 
   depends_on = [aws_cognito_user_pool_ui_customization.web]
 
-  lifecycle {
-    precondition {
-      condition     = local.allowlist_hash != ""
-      error_message = "Create deploy/terraform/allowed-emails.txt, one address per line. An empty file denies everyone."
-    }
-  }
-
   provisioner "local-exec" {
     working_dir = path.module
     command     = "bash publish.sh"
@@ -166,7 +157,6 @@ resource "terraform_data" "release" {
       OAUTH2_PROXY_OIDC_ISSUER_URL = "https://${aws_cognito_user_pool.demo.endpoint}"
       OAUTH2_PROXY_CLIENT_ID       = aws_cognito_user_pool_client.web.id
       OAUTH2_PROXY_CLIENT_SECRET   = sensitive(aws_cognito_user_pool_client.web.client_secret)
-      ALLOWLIST_SHA256             = local.allowlist_hash
       PUBLIC_IP                    = aws_eip.web.public_ip
       INSTANCE_ID                  = aws_instance.app.id
     }

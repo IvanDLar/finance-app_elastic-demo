@@ -2,7 +2,7 @@
 
 ## Initial authentication release
 
-This section records the original invite-only rollout. The account-profile follow-up below supersedes the shared profile picker behavior on EC2.
+This section records the original invite-only rollout. The follow-ups below supersede the shared profile picker and file-based admission behavior on EC2.
 
 ### Objective
 
@@ -72,3 +72,14 @@ An invited participant should land on Home as their own verified Cognito email a
 | PROF-06 | Keep user and test context clear. | Profile identifies the real signed-in email even when the administrator is testing. A visible test-mode indicator and exit action remain available while working in Alex or Blair. Loading and errors never send the participant to a demo profile or expose somebody else's UI state. |
 
 Existing Cognito onboarding, recovery, sign-out, revocation, and branding continue to apply. The operator enables test-profile access privately for the single designated email. This release adds profile authorization at the gateway and retains the simulation's existing shared-space membership rules.
+
+
+## Follow-up: Cognito-managed admission
+
+Coinleaf admits an account from its existing invite-only Cognito pool when the account can complete sign-in and its email is verified. Creating and disabling users in the pool controls who can establish a new Coinleaf session. The deployment has no separate email roster.
+
+| ID | Requirement | Acceptance |
+| --- | --- | --- |
+| ADM-01 | Use the existing Cognito pool as the source of admission. | An administrator can create or resend an invitation without a local file or deploy. A newly created eligible account signs in and opens its personal Home. Public signup stays disabled. |
+| ADM-02 | Remove file-based admission throughout the release. | Terraform plans and publishes without the former local file. The EC2 staging archive and running proxy have no allowlist or bind mount. |
+| ADM-03 | Preserve security and profile ownership. | The proxy validates the existing OAuth session and requires verified email. Ordinary accounts cannot access another personal profile or the seeded test profiles. A disabled account cannot establish a fresh session. An existing app session can persist for up to 30 minutes unless the cookie key is rotated. |

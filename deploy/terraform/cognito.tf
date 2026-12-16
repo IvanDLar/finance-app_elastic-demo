@@ -34,11 +34,10 @@ variable "app_hostname" {
 }
 
 locals {
-  app_host       = var.app_hostname == "" ? aws_eip.web.public_ip : var.app_hostname
-  app_origin     = "https://${local.app_host}"
-  allowlist_hash = try(filesha256("${path.module}/allowed-emails.txt"), "")
-  cognito_host   = "${aws_cognito_user_pool_domain.login.domain}.auth.${var.region}.amazoncognito.com"
-  logout_url     = "https://${local.cognito_host}/logout?client_id=${aws_cognito_user_pool_client.web.id}&logout_uri=${urlencode("${local.app_origin}/signed-out")}"
+  app_host     = var.app_hostname == "" ? aws_eip.web.public_ip : var.app_hostname
+  app_origin   = "https://${local.app_host}"
+  cognito_host = "${aws_cognito_user_pool_domain.login.domain}.auth.${var.region}.amazoncognito.com"
+  logout_url   = "https://${local.cognito_host}/logout?client_id=${aws_cognito_user_pool_client.web.id}&logout_uri=${urlencode("${local.app_origin}/signed-out")}"
 }
 
 resource "aws_cognito_user_pool" "demo" {
@@ -118,9 +117,4 @@ output "cognito_user_pool_id" {
 
 output "aws_region" {
   value = var.region
-}
-
-output "allowed_emails_sha256" {
-  value      = local.allowlist_hash
-  depends_on = [terraform_data.release]
 }

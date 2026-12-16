@@ -17,8 +17,7 @@ for path in client services db observability deploy; do
   cp -a "$path" /opt/coinleaf/
 done
 # The release carries Cognito settings. Only the host generates the session key.
-# Rotate it on every publish so a removed address loses all existing sessions.
-test -s deploy/allowed-emails.txt
+# Rotate it on each publish to invalidate existing proxy sessions.
 install -m 600 .env docker-compose.yml /opt/coinleaf/
 session_key=$(openssl rand -hex 16)
 printf '\nOAUTH2_PROXY_COOKIE_SECRET=%s\n' "$session_key" >> /opt/coinleaf/.env
@@ -27,7 +26,7 @@ cd /opt/coinleaf
 # PostgreSQL, APM Server and the Collector read bind mounts as non-root users.
 chown -R root:root db observability deploy
 chmod 755 deploy/auth
-chmod 644 db/*.sql observability/*.yml deploy/Caddyfile deploy/allowed-emails.txt deploy/auth/*
+chmod 644 db/*.sql observability/*.yml deploy/Caddyfile deploy/auth/*
 cat > /etc/systemd/system/coinleaf.service <<'UNIT'
 [Unit]
 Description=Coinleaf Docker Compose

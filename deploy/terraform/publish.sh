@@ -2,17 +2,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 umask 077
-# Validate and snapshot admission rules before contacting the instance.
+# Prepare a private release archive before contacting the instance.
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/deploy"
-: "${APP_HOST:?}" "${COGNITO_HOST:?}" "${COGNITO_LOGOUT_URL_ENCODED:?}" "${ALLOWLIST_SHA256:?}"
+: "${APP_HOST:?}" "${COGNITO_HOST:?}" "${COGNITO_LOGOUT_URL_ENCODED:?}"
 : "${OAUTH2_PROXY_OIDC_ISSUER_URL:?}" "${OAUTH2_PROXY_CLIENT_ID:?}" "${OAUTH2_PROXY_CLIENT_SECRET:?}"
-cp deploy/terraform/{allowed-emails.txt,access.sh} "$stage/"
-[[ $(sha256sum "$stage/allowed-emails.txt" | cut -d' ' -f1) == "$ALLOWLIST_SHA256" ]] ||
-  { echo 'Allowlist changed since plan. Re-plan first.' >&2; exit 1; }
-bash "$stage/access.sh" render > "$stage/deploy/allowed-emails.txt"
-rm "$stage/allowed-emails.txt" "$stage/access.sh"
 ssh_dir=deploy/terraform/.ssh
 remote=(ssh -i "$ssh_dir/coinleaf" -o IdentitiesOnly=yes -o BatchMode=yes
   -o ConnectTimeout=6 -o StrictHostKeyChecking=accept-new

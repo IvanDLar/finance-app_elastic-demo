@@ -21,6 +21,11 @@ import json, sys
 services = json.load(sys.stdin)["services"]
 assert {k for k,v in services.items() if v.get("ports")} == {"caddy"}
 assert {str(p["published"]) for p in services["caddy"]["ports"]} == {"443", "80"}
+proxy = services["oauth2-proxy"]
+assert "--email-domain=*" in proxy["command"]
+assert "--insecure-oidc-allow-unverified-email=false" in proxy["command"]
+assert all(not arg.startswith("--authenticated-emails-file") for arg in proxy["command"])
+assert all("allowed-emails" not in mount["target"] for mount in proxy.get("volumes", []))
 issuer = services["oauth2-proxy"]["environment"]["OAUTH2_PROXY_OIDC_ISSUER_URL"]
 assert services["external-communications"]["environment"]["COINLEAF_COGNITO_ISSUER"] == issuer
 assert services["money"]["environment"]["COINLEAF_COGNITO_ISSUER"] == issuer
@@ -31,13 +36,11 @@ for name in ("oauth2-proxy", "caddy"):
 print(*services["oauth2-proxy"]["command"], sep="\n")
 ' > "$tmp/args"
 mapfile -t args < "$tmp/args"
-echo 'invited@example.invalid' > "$tmp/emails"
-chmod 644 "$tmp/emails"
 docker network create "$name" >/dev/null
 docker run -d --name "$name-auth" --network "$name" --network-alias oauth2-proxy \
   -e OAUTH2_PROXY_OIDC_ISSUER_URL -e OAUTH2_PROXY_CLIENT_ID \
   -e OAUTH2_PROXY_CLIENT_SECRET -e OAUTH2_PROXY_COOKIE_SECRET \
-  -v "$tmp/emails:/etc/allowed-emails.txt:ro" "${args[0]}" "${args[@]:2}" \
+  "${args[0]}" "${args[@]:2}" \
   --skip-oidc-discovery --login-url=https://auth.example.invalid/authorize \
   --redeem-url=https://auth.example.invalid/token --oidc-jwks-url=https://issuer.example.invalid/jwks >/dev/null
 caddy_env=(-e APP_HOST -e COGNITO_LOGOUT_URL_ENCODED)

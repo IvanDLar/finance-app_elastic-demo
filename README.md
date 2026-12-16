@@ -311,8 +311,7 @@ because it cannot configure the login gate.
 flowchart LR
     Browser -->|HTTPS| Caddy
     Caddy -->|Check session| Proxy[oauth2-proxy]
-    Proxy -->|Authorization code and PKCE| Cognito[Amazon Cognito]
-    Proxy -->|Require verified email| List[Private allowlist]
+    Proxy -->|OIDC with verified email and PKCE| Cognito[Invite-only Cognito user pool]
     Caddy -->|Authenticated pages| UI[Next.js]
     Caddy -->|Verified subject and email| API[Go gateway]
     Caddy -->|Authenticated traces| OTLP[OTel Collector]
@@ -355,9 +354,6 @@ aws configure --profile demo-cognito
 # Set cognito_profile = "demo-cognito" in terraform.tfvars
 ${EDITOR:-nano} terraform.tfvars
 umask 077
-touch allowed-emails.txt
-chmod 600 allowed-emails.txt
-${EDITOR:-nano} allowed-emails.txt
 terraform init
 terraform plan
 terraform apply
@@ -370,9 +366,8 @@ The invitation script reads the profile from the last applied Terraform outputs.
 If one identity manages everything, skip the named profile setup and omit
 `cognito_profile`. Never put AWS secrets in Terraform variables.
 
-Use **one email per line**, with no comments, wildcards or display names.
-An empty file denies everyone. Keep the file, SSH key, state, backups and
-saved plans private. Terraform state includes the Cognito client secret.
+Keep the SSH key, state, backups and saved plans private. Terraform state
+includes the Cognito client secret.
 The preparation script creates a deployment key and writes your current
 IPv4 address to `terraform.tfvars` for SSH if the file is absent. Update
 `ssh_cidr` when your IP changes. During upgrades check that Terraform keeps
@@ -395,12 +390,15 @@ sends a reset code to the verified email.
 
 ### Manage access and verify deployment
 
-To add someone, edit `allowed-emails.txt`, apply Terraform and invite that
-address. To revoke access, run `./access.sh revoke "$email"`, remove the
-address, then apply Terraform promptly. Disabling the Cognito user alone
-can leave an existing proxy session active for up to 30 minutes. Each publish
-rotates the cookie key and invalidates all proxy sessions. Use **Log out**
-to clear both the browser session and the Cognito hosted login session.
+Create a user in the existing invite-only Cognito pool to grant app access.
+Use `./access.sh invite "$email"` or create the user in the Cognito console
+with a real email address and complete the verified-email onboarding. After
+the initial deployment, inviting users takes effect through Cognito without a
+release. To revoke access, disable the user in Cognito or run
+`./access.sh revoke "$email"`. An existing proxy session can stay active for
+up to 30 minutes after disablement. To invalidate all app sessions sooner,
+publish a new release to rotate the cookie key. **Log out** clears the browser
+and Cognito hosted login sessions for the current user.
 
 ```bash
 url=$(terraform output -raw web_url)
@@ -414,7 +412,7 @@ ssh -i .ssh/coinleaf -o "UserKnownHostsFile=.ssh/$(terraform output -raw instanc
 
 Set `COINLEAF_ADMIN_EMAIL` in the private repository-root `.env` to the
 designated administrator's exact sign-in address. The account still needs an
-active Cognito identity and an allowlist entry. An empty setting disables test
+active Cognito identity and a verified email. An empty setting disables test
 profile access. Keep the address out of tracked files.
 
 Apply again for tracked app changes. For changes only to the repository
@@ -427,7 +425,7 @@ logs containing sensitive settings. Check the host journal if startup fails.
 
 1. Check out the release commit in a clean checkout. Use the existing Terraform
    state, `terraform.tfvars`, `.ssh/` deployment key and known-hosts files,
-   `allowed-emails.txt`, and repository-root `.env`. Keep these files private.
+   and repository-root `.env`. Keep these files private.
    If moving them from another checkout, use a single active copy of state
    after the move. Confirm the existing instance ID and URL are present before
    planning. Keep the same deployment and optional Cognito AWS profiles.
@@ -440,14 +438,11 @@ logs containing sensitive settings. Check the host journal if startup fails.
    `.env`. The Users service adds the account identity columns and unique index
    at startup on the existing PostgreSQL volume. Back up that volume before the
    upgrade.
-4. Open the deployed user pool's **Users** tab in the Cognito console and
-   compare the accounts privately with the approved inboxes. Remove confirmed
-   dummy addresses from `allowed-emails.txt`. From `deploy/terraform`, run
-   `./access.sh revoke "$dummy_email"` for each identified dummy email. For a
-   legacy account with a username that is not an email, disable that exact user
-   in the console. Keep the existing pool and seeded demo data. After applying
-   the updated allowlist, run `./access.sh invite "$email"` for each new address
-   approved by the operator.
+4. When moving from the older file-based release, review the pool's enabled
+   accounts before publishing. Confirm that each existing account with a
+   verified email should have access. Use the **Users** tab to disable
+   identified dummy accounts if appropriate. Preserve the pool and seeded
+   demo data.
 
 From the clean release checkout, run the following with the AWS profile that
 owns the existing EC2 deployment. Update `ssh_cidr` in `terraform.tfvars` if the
@@ -461,7 +456,6 @@ export AWS_PROFILE=default
 terraform init
 terraform output -raw instance_id
 terraform output -raw web_url
-./access.sh render >/dev/null
 terraform plan -out=coinleaf-auth.tfplan
 terraform show coinleaf-auth.tfplan
 ```
@@ -487,8 +481,9 @@ sign in again.
 After personal profiles have been created, roll back publicly only to a release
 with the same profile access checks. If emergency recovery requires the older
 shared-demo gateway, close public app and API ingress for the recovery window
-before publishing it. Use the same state and reviewed allowlist when
-redeploying, then rerun the HTTPS and sign-in checks.
+before publishing it. Use the same state when redeploying, then rerun the
+HTTPS and sign-in checks. A rollback to the older file-based release would
+also require reconstructing its operator-managed list.
 
 From the repository root, run `bash tests/test-cognito-access.sh` for the
 mocked invitation tests and `bash tests/ec2_auth.sh` for the local Docker

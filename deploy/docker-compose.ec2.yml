@@ -37,7 +37,7 @@ services:
       - --set-xauthrequest=true
       - --redirect-url=https://${APP_HOST:?Missing host}/oauth2/callback
       - --whitelist-domain=${COGNITO_HOST:?Missing Cognito hostname}
-      - --authenticated-emails-file=/etc/allowed-emails.txt
+      - --email-domain=*
       - --code-challenge-method=S256
       - --insecure-oidc-skip-nonce=false
       - --insecure-oidc-allow-unverified-email=false
@@ -51,13 +51,6 @@ services:
       - --request-logging=false
       - --reverse-proxy=true
       - --upstream=static://404
-    volumes:
-      - type: bind
-        source: ./deploy/allowed-emails.txt
-        target: /etc/allowed-emails.txt
-        read_only: true
-        bind:
-          create_host_path: false
 
   caddy:
     image: caddy:2.11.9-alpine
