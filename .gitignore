@@ -13,3 +13,5 @@ deploy/terraform/*.tfstate*
 deploy/terraform/*.tfvars
 deploy/terraform/*.tfplan
 deploy/terraform/.ssh/
+deploy/terraform/allowed-emails.txt
+deploy/allowed-emails.txt
