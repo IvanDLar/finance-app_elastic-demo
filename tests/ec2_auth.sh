@@ -41,7 +41,8 @@ docker run --rm --network none "${caddy_env[@]}" -v "$PWD/deploy/Caddyfile:/etc/
 # Substitute a local test CA to avoid ACME traffic.
 sed '/^\s*tls {/,/^\s\{1\}}$/c\ tls internal' deploy/Caddyfile > "$tmp/Caddyfile"
 docker run -d --name "$name-web" --network "$name" -p 127.0.0.1::443 \
-  "${caddy_env[@]}" -v "$tmp/Caddyfile:/etc/caddy/Caddyfile:ro" "${args[1]}" >/dev/null
+  "${caddy_env[@]}" -v "$tmp/Caddyfile:/etc/caddy/Caddyfile:ro" \
+  -v "$PWD/deploy/auth:/srv/coinleaf-auth:ro" "${args[1]}" >/dev/null
 base="https://$(docker port "$name-web" 443/tcp)"
 check() {
   local expected=$1 route=$2 code
@@ -60,7 +61,18 @@ for attempt in {1..20}; do
 done
 check 302 /
 grep -qi "^referrer-policy: same-origin" "$tmp/headers"
-grep -qi '^location: /oauth2/start' "$tmp/headers"
+grep -qi '^location: /sign-in' "$tmp/headers"
+check 200 /sign-in
+grep -qi "^content-security-policy: default-src 'none'" "$tmp/headers"
+curl -kfsS "$base/sign-in" | grep -q 'href="/oauth2/start"'
+check 200 /signed-out
+check 200 /auth-assets/auth.css
+grep -qi '^content-type: text/css' "$tmp/headers"
+check 200 /auth-assets/coinleaf-logo.png
+grep -qi '^content-type: image/png' "$tmp/headers"
+check 302 /auth-assets/sign-in.html
+check 302 /sign-in.html
+check 302 /_next/static/example.js
 check 302 '/oauth2/start?rd=https://untrusted.example.invalid'
 grep -qi '^location: https://auth.example.invalid/authorize?' "$tmp/headers"
 grep -q 'code_challenge_method=S256' "$tmp/headers"

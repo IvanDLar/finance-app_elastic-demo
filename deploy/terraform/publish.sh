@@ -29,10 +29,8 @@ done
 
 # Send only tracked runtime files, including local edits, and selected settings.
 git ls-files -z -- client services db observability docker-compose.yml \
-  deploy/Caddyfile deploy/docker-compose.ec2.yml |
+  deploy/Caddyfile deploy/docker-compose.ec2.yml deploy/auth |
   tar -cf - --null -T - | tar -xf - -C "$stage"
-# Include the Docker receiver configuration even before the first Git commit.
-cp observability/docker-metrics.yml "$stage/observability/docker-metrics.yml"
 cp deploy/terraform/install.sh "$stage/"
 if [[ -f .env ]]; then
   awk '/^(ELASTIC_VERSION|ELASTIC_OTLP_ENDPOINT|ELASTIC_OTLP_API_KEY|ELASTICSEARCH_URL|ELASTICSEARCH_API_KEY|ANALYTICS_SERVERLESS)=/' .env > "$stage/.env"

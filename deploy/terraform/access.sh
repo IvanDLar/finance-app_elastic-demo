@@ -8,9 +8,17 @@ fail() { echo "$*" >&2; exit 1; }
 normalize() {
   local address=${1,,}
   local pattern='^[a-z0-9_+-]+([.][a-z0-9_+-]+)*@[a-z0-9]([a-z0-9-]*[a-z0-9])?([.][a-z0-9]([a-z0-9-]*[a-z0-9])?)*[.][a-z]{2,63}$'
-  [[ ${#address} -le 254 && "$address" =~ $pattern && "$address" != *.invalid && "$address" != -* ]] ||
+  [[ ${#address} -le 254 && "$address" =~ $pattern && "$address" != -* ]] ||
     fail 'Invalid email address. Use a single ASCII email per line, without spaces, wildcards or comments.'
   printf '%s\n' "$address"
+}
+require_real_domain() {
+  local domain=${1##*@}
+  case "$domain" in
+    example|*.example|invalid|*.invalid|localhost|*.localhost|test|*.test|example.com|*.example.com|example.net|*.example.net|example.org|*.example.org)
+      fail 'Reserved email domains cannot be admitted. Use an address with a real inbox.'
+      ;;
+  esac
 }
 allowlist() {
   local address count=0
@@ -18,18 +26,21 @@ allowlist() {
   while IFS= read -r address || [[ -n $address ]]; do
     address=${address%$'\r'}
     [[ -n $address ]] || continue
-    normalize "$address"
+    address=$(normalize "$address")
+    require_real_domain "$address"
+    printf '%s\n' "$address"
     ((count+=1))
   done < allowed-emails.txt
   # oauth2-proxy needs a non-empty file. This reserved address cannot be invited.
   if (( ! count )); then echo 'nobody@coinleaf.invalid'; fi
 }
 
-if [[ ${1:-} == render ]]; then allowlist; exit 0; fi
+if [[ $# == 1 && ${1:-} == render ]]; then allowlist; exit 0; fi
 [[ $# == 2 && $1 =~ ^(invite|resend|revoke)$ ]] ||
   fail 'Usage: ./access.sh invite|resend|revoke email'
 email=$(normalize "$2")
 if [[ $1 != revoke ]]; then
+  require_real_domain "$email"
   allowed=$(allowlist)
   grep -Fqx -- "$email" <<< "$allowed" || fail 'Email is not allowlisted.'
   [[ $(sha256sum allowed-emails.txt | cut -d' ' -f1) == "$(terraform output -raw allowed_emails_sha256)" ]] ||

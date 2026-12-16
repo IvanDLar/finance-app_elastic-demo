@@ -22,6 +22,10 @@ https://{$APP_HOST} {
 		not method GET HEAD
 		not header Origin https://{$APP_HOST}
 	}
+	@publicAuth {
+		method GET HEAD
+		path /sign-in /signed-out /auth-assets/auth.css /auth-assets/coinleaf-logo.png
+	}
 	@start {
 		method GET
 		path /oauth2/start
@@ -55,9 +59,15 @@ https://{$APP_HOST} {
 				method GET
 			}
 		}
-		handle /signed-out {
-			header Content-Type "text/html; charset=utf-8"
-			respond "<!doctype html><title>Coinleaf</title><p>Signed out of Coinleaf.</p><a href='/oauth2/start'>Sign in</a>"
+		handle @publicAuth {
+			header Content-Security-Policy "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+			root * /srv/coinleaf-auth
+			route {
+				rewrite /sign-in /sign-in.html
+				rewrite /signed-out /signed-out.html
+				uri strip_prefix /auth-assets
+				file_server
+			}
 		}
 		# Gate every other request, including Next.js assets and telemetry.
 		# Only navigation redirects. API/OTLP callers need an actual 401.
@@ -81,7 +91,7 @@ https://{$APP_HOST} {
 				uri /oauth2/auth
 				@anonymous status 401
 				handle_response @anonymous {
-					redir * /oauth2/start 302
+					redir * /sign-in 302
 				}
 			}
 			reverse_proxy client-ui:3000 {

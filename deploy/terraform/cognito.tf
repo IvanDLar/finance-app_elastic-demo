@@ -55,7 +55,7 @@ resource "aws_cognito_user_pool" "demo" {
     allow_admin_create_user_only = true
     invite_message_template {
       email_subject = "Coinleaf demo invitation"
-      email_message = "Open <a href=\"${local.app_origin}/\">Coinleaf</a> and sign in as {username} with temporary password {####}. Choose a new password within 7 days."
+      email_message = "Open <a href=\"${local.app_origin}/sign-in\">Coinleaf</a> and sign in as {username} with temporary password {####}. Choose a new password within 7 days."
       sms_message   = "Your Coinleaf username is {username} and temporary password is {####}."
     }
   }
@@ -78,9 +78,19 @@ resource "aws_cognito_user_pool" "demo" {
 }
 
 resource "aws_cognito_user_pool_domain" "login" {
+  provider              = aws.cognito
+  managed_login_version = 1
+  domain                = "coinleaf-${lower(substr(sha256(aws_cognito_user_pool.demo.id), 0, 24))}"
+  user_pool_id          = aws_cognito_user_pool.demo.id
+}
+
+# Classic hosted UI branding is scoped to the existing OAuth client.
+resource "aws_cognito_user_pool_ui_customization" "web" {
   provider     = aws.cognito
-  domain       = "coinleaf-${lower(substr(sha256(aws_cognito_user_pool.demo.id), 0, 24))}"
-  user_pool_id = aws_cognito_user_pool.demo.id
+  user_pool_id = aws_cognito_user_pool_domain.login.user_pool_id
+  client_id    = aws_cognito_user_pool_client.web.id
+  css          = file("${path.module}/cognito-classic.css")
+  image_file   = filebase64("${path.module}/../auth/coinleaf-logo.png")
 }
 
 resource "aws_cognito_user_pool_client" "web" {

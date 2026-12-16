@@ -26,7 +26,8 @@ unset session_key
 cd /opt/coinleaf
 # PostgreSQL, APM Server and the Collector read bind mounts as non-root users.
 chown -R root:root db observability deploy
-chmod 644 db/*.sql observability/*.yml deploy/Caddyfile deploy/allowed-emails.txt
+chmod 755 deploy/auth
+chmod 644 db/*.sql observability/*.yml deploy/Caddyfile deploy/allowed-emails.txt deploy/auth/*
 cat > /etc/systemd/system/coinleaf.service <<'UNIT'
 [Unit]
 Description=Coinleaf Docker Compose
@@ -70,7 +71,9 @@ status() {
     -o /dev/null -w '%{http_code}' "https://$host$1"
 }
 for attempt in {1..90}; do
-  if [[ $(status /) == 302 && $(status /oauth2/start) == 302 &&
+  if [[ $(status /) == 302 && $(status /sign-in) == 200 &&
+        $(status /signed-out) == 200 && $(status /auth-assets/auth.css) == 200 &&
+        $(status /auth-assets/coinleaf-logo.png) == 200 && $(status /oauth2/start) == 302 &&
         $(status /api/users) == 401 && $(status /v1/traces) == 401 ]] &&
      "${compose[@]}" exec -T caddy wget -q -O /dev/null http://client-ui:3000/ &&
      "${compose[@]}" exec -T caddy wget -q -O /dev/null http://external-communications:8080/api/users; then

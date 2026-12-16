@@ -142,9 +142,12 @@ resource "terraform_data" "release" {
     filesha256("${path.module}/install.sh"),
     filesha256("${path.module}/../docker-compose.ec2.yml"),
     filesha256("${path.module}/../Caddyfile"),
+    sha256(jsonencode({ for name in fileset("${path.module}/../auth", "**") : name => filesha256("${path.module}/../auth/${name}") })),
     filesha256("${path.module}/../../docker-compose.yml"),
     sha256(jsonencode({ for name in local.runtime_files : name => filesha256("${path.module}/../../${name}") })),
   ]
+
+  depends_on = [aws_cognito_user_pool_ui_customization.web]
 
   lifecycle {
     precondition {

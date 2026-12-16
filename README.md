@@ -298,8 +298,12 @@ docker-compose.yml         Full local topology
 
 ## Single-host EC2 deployment
 
-The EC2 deployment uses Amazon Cognito for invite-only access. The local
-Compose stack still uses mock profiles and must stay on a trusted network.
+The EC2 deployment uses Amazon Cognito for invite-only access. Coinleaf hosts
+the sign-in entry and signed-out pages. Cognito serves the branded credential,
+first-time password setup and password recovery screens. See the
+[authentication PRD](docs/COGNITO_AUTH_PRD.md) and
+[engineering design and ERD](docs/COGNITO_AUTH_ERD.md). The local Compose stack
+uses mock profiles and must stay on a trusted network.
 Use Terraform for EC2. The previous standalone AWS CLI launcher is disabled
 because it cannot configure the login gate.
 
@@ -380,10 +384,12 @@ read -rp 'Approved email: ' email
 ```
 
 Cognito emails a temporary password directly to the approved address. Open
-the HTTPS address from Terraform, enter the invited email and temporary
-password, then set a new password within seven days. Choose a demo profile.
-Public sign-up is disabled. The allowlist alone never sends invitations.
-Use `./access.sh resend "$email"` to replace an expired invitation.
+the link in the invitation, select **Sign in**, then enter the invited email
+and temporary password. Choose a permanent password within seven days, then
+select a demo profile. Public sign-up is disabled. Use
+`./access.sh resend "$email"` to replace an expired invitation. Once the
+account is activated, **Forgot your password?** on the Cognito sign-in screen
+sends a reset code to the verified email.
 
 ### Manage access and verify deployment
 
@@ -396,8 +402,10 @@ to clear both the browser session and the Cognito hosted login session.
 
 ```bash
 url=$(terraform output -raw web_url)
-curl -sS -o /dev/null -w '%{http_code}\n' "$url/"          # 302
-curl -sS -o /dev/null -w '%{http_code}\n' "$url/api/users" # 401
+curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "$url/" # 302 to /sign-in
+curl -fsS -o /dev/null "$url/sign-in"                           # 200
+curl -sS -o /dev/null -w '%{http_code}\n' "$url/oauth2/start"    # 302 to Cognito
+curl -sS -o /dev/null -w '%{http_code}\n' "$url/api/users"       # 401
 ssh -i .ssh/coinleaf -o "UserKnownHostsFile=.ssh/$(terraform output -raw instance_id)" \
   "ubuntu@${url#https://}" 'sudo journalctl -u coinleaf -n 50 --no-pager'
 ```
@@ -407,6 +415,62 @@ root `.env`, use `terraform apply -replace=terraform_data.release`. Set
 `ELASTIC_OTLP_ENDPOINT` and `ELASTIC_OTLP_API_KEY` there to export telemetry.
 Without them the collector logs locally. Terraform suppresses deployment
 logs containing sensitive settings. Check the host journal if startup fails.
+
+### Redeploy an existing EC2 instance
+
+1. Check out the release commit in a clean checkout. Use the existing Terraform
+   state, `terraform.tfvars`, `.ssh/` deployment key and known-hosts files,
+   `allowed-emails.txt`, and repository-root `.env`. Keep these files private.
+   If moving them from another checkout, use a single active copy of state
+   after the move. Confirm the existing instance ID and URL are present before
+   planning. Keep the same deployment and optional Cognito AWS profiles.
+2. Review the AWS permissions in
+   [the Cognito IAM policy](deploy/terraform/cognito-iam.json) before applying.
+   An existing dedicated Cognito deployer needs the updated permissions for
+   branding. If an operator previously configured branding outside Terraform,
+   review and back it up before adopting the release's client-specific style.
+3. Open the deployed user pool's **Users** tab in the Cognito console and
+   compare the accounts privately with the approved inboxes. Remove confirmed
+   dummy addresses from `allowed-emails.txt`. From `deploy/terraform`, run
+   `./access.sh revoke "$dummy_email"` for each identified dummy email. For a
+   legacy account with a username that is not an email, disable that exact user
+   in the console. Keep the existing pool and seeded demo data. After applying
+   the updated allowlist, run `./access.sh invite "$email"` for each new address
+   approved by the operator.
+
+From the clean release checkout, run the following with the AWS profile that
+owns the existing EC2 deployment. Update `ssh_cidr` in `terraform.tfvars` if the
+operator's public IP has changed.
+
+```bash
+cd deploy/terraform
+umask 077
+export PATH="$PWD/.terraform/bin:$PATH"
+export AWS_PROFILE=default
+terraform init
+terraform output -raw instance_id
+terraform output -raw web_url
+./access.sh render >/dev/null
+terraform plan -out=coinleaf-auth.tfplan
+terraform show coinleaf-auth.tfplan
+```
+
+Confirm the plan keeps the EC2 instance, root disk, Elastic IP, Cognito pool and
+app client. Terraform may replace `terraform_data.release` as part of
+publishing the new build. Apply the reviewed plan and run the HTTPS checks
+above.
+
+```bash
+terraform apply coinleaf-auth.tfplan
+terraform output -raw web_url
+```
+
+Complete the browser checks using approved mailboxes. Verify the invitation,
+first-time password setup, repeat sign-in, password reset, sign-out and
+rejection of a disabled user. Every publish rotates the proxy cookie key, so
+participants sign in again. To roll back, plan and apply the last known-good
+deployable commit using the same state and reviewed allowlist. Leave dummy
+accounts disabled and rerun the HTTPS and sign-in checks.
 
 From the repository root, run `bash tests/test-cognito-access.sh` for the
 mocked invitation tests and `bash tests/ec2_auth.sh` for the local Docker

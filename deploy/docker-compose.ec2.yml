@@ -63,6 +63,7 @@ services:
       COGNITO_LOGOUT_URL_ENCODED: ${COGNITO_LOGOUT_URL_ENCODED:?Missing sign-out target}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/auth:/srv/coinleaf-auth:ro
       - caddy-data:/data
       - caddy-config:/config
     depends_on:
