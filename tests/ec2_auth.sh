@@ -59,6 +59,7 @@ for attempt in {1..20}; do
   sleep 0.5
 done
 check 302 /
+grep -qi "^referrer-policy: same-origin" "$tmp/headers"
 grep -qi '^location: /oauth2/start' "$tmp/headers"
 check 302 '/oauth2/start?rd=https://untrusted.example.invalid'
 grep -qi '^location: https://auth.example.invalid/authorize?' "$tmp/headers"

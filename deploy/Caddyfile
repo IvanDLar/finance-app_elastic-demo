@@ -13,7 +13,7 @@ https://{$APP_HOST} {
 
 	header {
 		Cache-Control "private, no-store"
-		Referrer-Policy no-referrer
+		Referrer-Policy same-origin
 		X-Content-Type-Options nosniff
 		X-Frame-Options DENY
 	}
