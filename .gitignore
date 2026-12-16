@@ -6,3 +6,10 @@ dist/
 coverage/
 *.log
 *.tsbuildinfo
+
+# Local Terraform state, deployment settings and SSH credentials
+deploy/terraform/.terraform/
+deploy/terraform/*.tfstate*
+deploy/terraform/*.tfvars
+deploy/terraform/*.tfplan
+deploy/terraform/.ssh/

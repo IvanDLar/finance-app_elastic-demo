@@ -9,8 +9,15 @@ function initTelemetry() {
   if (initialized || typeof window === 'undefined') return;
   initialized = true;
   const provider = new WebTracerProvider({ resource: new Resource({ 'service.name': 'client-ui', 'service.version': '0.1.0', 'deployment.environment': 'local' }) });
-  const url = process.env.NEXT_PUBLIC_OTEL_TRACES_ENDPOINT;
-  if (url) provider.addSpanProcessor(new BatchSpanProcessor(new OTLPTraceExporter({ url })));
+  const endpoint = process.env.NEXT_PUBLIC_OTEL_TRACES_ENDPOINT;
+  if (endpoint) {
+    try {
+      const url = new URL(endpoint, window.location.origin).href;
+      provider.addSpanProcessor(new BatchSpanProcessor(new OTLPTraceExporter({ url })));
+    } catch {
+      console.warn('Browser trace export disabled. Check NEXT_PUBLIC_OTEL_TRACES_ENDPOINT.');
+    }
+  }
   provider.register();
 }
 

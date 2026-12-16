@@ -4,7 +4,8 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
 
-function loadTelemetry(fetchImpl) {
+function loadTelemetry(fetchImpl, env = {}) {
+  const exportUrls = [];
   const spans = [];
   const tracer = { startSpan(name, options = {}, parent) {
     const span = { name, options, parent, attributes: {}, statuses: [], ended: false,
@@ -20,16 +21,33 @@ function loadTelemetry(fetchImpl) {
   };
   class Provider { addSpanProcessor() {} register() {} }
   const dependencies = { '@opentelemetry/api': api,
-    '@opentelemetry/exporter-trace-otlp-http': { OTLPTraceExporter: class {} },
+    '@opentelemetry/exporter-trace-otlp-http': { OTLPTraceExporter: class {
+      constructor({ url }) { exportUrls.push(new URL(url).href); }
+    } },
     '@opentelemetry/resources': { Resource: class {} },
     '@opentelemetry/sdk-trace-base': { BatchSpanProcessor: class {} },
     '@opentelemetry/sdk-trace-web': { WebTracerProvider: Provider } };
   const source = fs.readFileSync(require('node:path').join(__dirname, '../app/telemetry.ts'), 'utf8');
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
   const exports = {};
-  vm.runInNewContext(code, { exports, require: name => dependencies[name], window: { location: { origin: 'http://localhost:3000' } }, process: { env: {} }, Headers, URL, DOMException, fetch: fetchImpl });
-  return { apiFetch: exports.apiFetch, spans };
+  vm.runInNewContext(code, { exports, require: name => dependencies[name], window: { location: { origin: 'http://localhost:3000' } }, process: { env }, Headers, URL, DOMException, fetch: fetchImpl });
+  return { apiFetch: exports.apiFetch, spans, exportUrls };
 }
+
+test('loads users with same-origin, absolute and malformed trace endpoints', async () => {
+  for (const [endpoint, expected] of [
+    ['/v1/traces', ['http://localhost:3000/v1/traces']],
+    ['http://localhost:4318/v1/traces', ['http://localhost:4318/v1/traces']],
+    ['http://[invalid', []],
+  ]) {
+    const { apiFetch, exportUrls } = loadTelemetry(async url => {
+      assert.equal(url.href, 'http://localhost:3000/api/users');
+      return { status: 200, ok: true, json: async () => [{ id: 1 }] };
+    }, { NEXT_PUBLIC_API_BASE_URL: '/api', NEXT_PUBLIC_OTEL_TRACES_ENDPOINT: endpoint });
+    assert.deepEqual(await apiFetch('/users'), [{ id: 1 }]);
+    assert.deepEqual(exportUrls, expected);
+  }
+});
 
 test('propagates an HTTP client child span without transaction data', async () => {
   let request;

@@ -299,6 +299,59 @@ docker-compose.yml         Full local topology
 
 ## Single-host EC2 deployment
 
+### Terraform
+
+Terraform creates one Ubuntu 24.04 EC2 instance, an encrypted 40 GiB gp3 root
+disk, an Elastic IP, a security group and an EC2 key pair. The default
+`t3.large` runs the application, PostgreSQL, Kafka and Elastic services together.
+Use a region with a default VPC and public default subnets.
+
+From the repository root, use Bash, Git, Terraform 1.5+, OpenSSH, GNU tar,
+curl and your configured AWS profile. The profile needs EC2 describe, launch,
+tag, key pair, security group, Elastic IP and cleanup permissions. This path
+uploads the working copies of Git-tracked runtime files over SSH.
+
+```bash
+cd deploy/terraform
+export PATH="$PWD/.terraform/bin:$PATH"
+export AWS_PROFILE=default
+./prepare.sh
+terraform init
+terraform plan
+terraform apply
+terraform output -raw web_url
+```
+
+The preparation script creates a private deployment key in `.ssh/` and writes
+your current IPv4 address to `terraform.tfvars` for SSH. Review the file before
+applying. Update `ssh_cidr` if your IP changes. Optional settings include
+`region = "us-east-1"`, `instance_type = "t3.large"` and `web_cidr = "0.0.0.0/0"`.
+The default URL serves HTTP publicly. Anyone with access can modify the mock
+data. Use synthetic data or restrict `web_cidr` to your IPv4 address with /32.
+
+Caddy serves the UI, API and browser traces on port 80. Terraform waits for
+the UI and `/api/users` to respond through Caddy. Allow several minutes for
+the first build. The installer reads optional Elastic settings from the
+repository root `.env` and sends them over SSH. Set `ELASTIC_OTLP_ENDPOINT`
+and `ELASTIC_OTLP_API_KEY` for Elastic Cloud export. Without them the collector
+logs locally. Keep the local Terraform state and deployment key private.
+
+Run `terraform apply` again to publish tracked app changes. For changes only
+to `.env`, run `terraform apply -replace=terraform_data.release`. To inspect
+startup, use the following from `deploy/terraform`.
+
+```bash
+url=$(terraform output -raw web_url)
+ssh -i .ssh/coinleaf -o "UserKnownHostsFile=.ssh/$(terraform output -raw instance_id)" \
+  "ubuntu@${url#http://}" 'sudo journalctl -u coinleaf -n 50 --no-pager'
+```
+
+Run `terraform destroy` to terminate the instance and release its address.
+Destruction or replacement deletes the root disk, including Compose volumes
+and database records. Back up any data you need first.
+
+### Alternative AWS CLI deployment
+
 The repository includes [`deploy/ec2-deploy.sh`](deploy/ec2-deploy.sh), which
 creates or updates one Amazon Linux 2023 EC2 instance, installs Docker Compose,
 uploads the runtime environment, and starts the existing stack with a Caddy
