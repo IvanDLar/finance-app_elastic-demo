@@ -677,9 +677,10 @@ Restarting external-communications resets the mode.
 
 Every probe goes through the existing `payments.enqueue` producer in
 external-communications, the `payment-requests` Kafka topic, and the
-`payments.process` consumer in Payments. During degradation, Payments marks
-selected synthetic messages as processing timeouts after consumption.
-Successful probes validate the cart and exercise the mock provider.
+`payments.process` consumer in Payments. All valid probes validate the cart
+and call `POST /mock-stripe`. During degradation, Mock Stripe returns HTTP 503
+for the selected probes and records the error on its own service span.
+Healthy probes receive HTTP 200.
 Payments acknowledges the synthetic outcomes without writing checkout
 results, orders, or subscriptions. Ordinary checkout messages continue
 through the existing order flow.
@@ -703,6 +704,11 @@ five-minute short lookback. Alert timing depends on the observed traffic
 and ingest delay. [Elastic SLO setup](https://www.elastic.co/docs/solutions/observability/incident-management/create-an-slo) · [Burn rate rules](https://www.elastic.co/docs/solutions/observability/incident-management/create-an-slo-burn-rate-rule)
 
 Open a failed Payments trace and follow it from `payments.enqueue` to
-`payments.process`. Look for `coinleaf.demo.simulated: true` and
-`error.type: simulated_processing_timeout` on the consumer. Switch back to
-**Healthy traffic** and verify fresh successful completion records.
+`payments.process`, then through the Payments HTTP client span to the Mock
+Stripe `POST /mock-stripe` span. Look for HTTP 503 and
+`error.type: simulated_provider_unavailable` on the provider span.
+In APM, filter the Mock Stripe service to `POST /mock-stripe` to see the
+increase in failed transactions. In Discover, filter
+`service.name: "mock-stripe" and attributes.reason: "simulated_provider_unavailable" and log.level: "ERROR"`
+to see the provider's error logs. Switch back to **Healthy traffic** and
+verify fresh successful completion records.

@@ -39,21 +39,22 @@ func (a *app) handleCheckoutRehearsal(ctx context.Context, msg kafka.Message) bo
 		a.recordCheckoutRehearsal(ctx, "invalid_rehearsal_message")
 		return true
 	}
+	simulate := input.Simulate
 	switch mode {
-	case paymentdemo.Timeout:
-		span.RecordError(context.DeadlineExceeded)
-		a.recordCheckoutRehearsal(ctx, "simulated_processing_timeout")
 	case paymentdemo.Healthy:
-		chargeCtx, cancel := context.WithTimeout(ctx, time.Second)
-		defer cancel()
-		approved, err := a.charge(chargeCtx, input.Simulate)
-		if err != nil || !approved {
-			a.recordCheckoutRehearsal(ctx, "mock_provider_failure")
-		} else {
-			a.recordCheckoutRehearsal(ctx, "")
-		}
+	case paymentdemo.ProviderFailure, paymentdemo.LegacyTimeout:
+		simulate = paymentdemo.ProviderUnavailable
 	default:
 		a.recordCheckoutRehearsal(ctx, "invalid_rehearsal_message")
+		return true
+	}
+	chargeCtx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	approved, err := a.charge(chargeCtx, simulate)
+	if err != nil || !approved {
+		a.recordCheckoutRehearsal(ctx, "mock_provider_failure")
+	} else {
+		a.recordCheckoutRehearsal(ctx, "")
 	}
 	return true
 }
