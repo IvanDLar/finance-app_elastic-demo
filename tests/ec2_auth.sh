@@ -86,6 +86,9 @@ grep -qi '^location: https://auth.example.invalid/authorize?' "$tmp/headers"
 grep -q 'code_challenge_method=S256' "$tmp/headers"
 grep -qi '^set-cookie: __Host-coinleaf.*HttpOnly.*Secure' "$tmp/headers"
 check 401 /api/users -H 'Authorization: Bearer fake' -H 'X-Auth-Request-Email: invited@example.invalid'
+check 401 /api/pricing/demo
+check 401 /api/pricing/demo -H 'Origin: https://127.0.0.1' -X POST
+check 403 /api/pricing/demo -H 'Origin: https://other.example.invalid' -X POST
 check 401 /v1/traces -H 'Origin: https://127.0.0.1' -X POST
 check 401 /api/transactions -H 'Origin: https://127.0.0.1' -X POST
 check 403 /api/transactions -X POST -H 'Origin: https://other.example.invalid'

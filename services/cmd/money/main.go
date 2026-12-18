@@ -74,7 +74,9 @@ func main() {
 	if err := gateway.installAnalyticsOutbox(ctx); err != nil {
 		panic(fmt.Errorf("initialize analytics outbox: %w", err))
 	}
-	go gateway.runAnalyticsPublisher(ctx, envOr("ELASTICSEARCH_URL", "http://elasticsearch:9200"), envOr("ANALYTICS_INDEX", "finance-transactions"))
+	if endpoint := os.Getenv("ELASTICSEARCH_URL"); endpoint != "" {
+		go gateway.runAnalyticsPublisher(ctx, endpoint, envOr("ANALYTICS_INDEX", "finance-transactions"))
+	}
 	controller := NewMoneyController(gateway)
 	handler := NewMoneyHandler(controller, tel, os.Getenv("COINLEAF_COGNITO_ISSUER") != "")
 

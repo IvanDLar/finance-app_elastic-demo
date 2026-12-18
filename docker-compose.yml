@@ -109,10 +109,10 @@ services:
     environment:
       PORT: "8082"
       DATABASE_URL: postgres://money:money@money-db:5432/money?sslmode=disable
-      ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:-http://elasticsearch:9200}
+      ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:-}
       ELASTICSEARCH_API_KEY: ${ELASTICSEARCH_API_KEY:-}
       ANALYTICS_INDEX: finance-transactions
-      ANALYTICS_SERVERLESS: ${ANALYTICS_SERVERLESS:-false}
+      ANALYTICS_SERVERLESS: ${ANALYTICS_SERVERLESS:-true}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
       OTEL_SERVICE_NAME: money
       OTEL_RESOURCE_ATTRIBUTES: deployment.environment=local,service.version=0.1.0
@@ -142,6 +142,21 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+
+  pricing:
+    build:
+      context: ./services
+      args:
+        SERVICE: pricing
+    environment:
+      KAFKA_BROKER: kafka:9092
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      LOG_PATH: /var/log/apps/pricing/application.json
+    volumes:
+      - pricing-logs:/var/log/apps/pricing
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
 
   payments:
     build:
@@ -214,8 +229,10 @@ services:
         for attempt in $$(seq 1 90); do
           if /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic payment-requests --partitions 3 --replication-factor 1; then
             /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --describe --topic payment-requests | grep -Eq 'PartitionCount:[[:space:]]*3([[:space:]]|$$)' || { echo 'Existing payment-requests topic must have 3 partitions; no changes made' >&2; exit 1; }
-            echo 'payment-requests topic is ready with 3 partitions'
-            exit 0
+            if /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic pricing-demo-quotes --partitions 1 --replication-factor 1 --config retention.ms=3600000; then
+              echo 'Payment and pricing topics are ready'
+              exit 0
+            fi
           fi
           sleep 2
         done
@@ -261,57 +278,12 @@ services:
       - users-logs:/var/log/apps/users:ro
       - money-logs:/var/log/apps/money:ro
       - payments-logs:/var/log/apps/payments:ro
+      - pricing-logs:/var/log/apps/pricing:ro
       - mock-stripe-logs:/var/log/apps/mock-stripe:ro
     ports:
       - "4317:4317"
       - "4318:4318"
       - "8888:8888"
-  apm-server:
-    image: docker.elastic.co/apm/apm-server:${ELASTIC_VERSION:-8.15.4}
-    command: ["apm-server", "-e", "--strict.perms=false"]
-    volumes:
-      - ./observability/apm-server.yml:/usr/share/apm-server/apm-server.yml:ro
-    ports:
-      - "8200:8200"
-    depends_on:
-      elasticsearch:
-        condition: service_healthy
-      kibana:
-        condition: service_started
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://localhost:8200/ >/dev/null"]
-      interval: 10s
-      timeout: 5s
-      retries: 20
-
-  elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:${ELASTIC_VERSION:-8.15.4}
-    environment:
-      - discovery.type=single-node
-      - xpack.security.enabled=false
-      - xpack.security.enrollment.enabled=false
-      - ES_JAVA_OPTS=-Xms512m -Xmx512m
-    ports:
-      - "9200:9200"
-    volumes:
-      - elasticsearch-data:/usr/share/elasticsearch/data
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=1s >/dev/null"]
-      interval: 10s
-      timeout: 5s
-      retries: 30
-
-  kibana:
-    image: docker.elastic.co/kibana/kibana:${ELASTIC_VERSION:-8.15.4}
-    environment:
-      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
-      XPACK_SECURITY_ENABLED: "false"
-    ports:
-      - "5601:5601"
-    depends_on:
-      elasticsearch:
-        condition: service_healthy
-
 volumes:
   kafka-data:
   mock-stripe-logs:
@@ -320,7 +292,7 @@ volumes:
   users-logs:
   money-logs:
   payments-logs:
+  pricing-logs:
   users-db-data:
   money-db-data:
   payments-db-data:
-  elasticsearch-data:

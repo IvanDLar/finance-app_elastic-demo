@@ -1,0 +1,13 @@
+services:
+  docker-metrics:
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    profiles: [docker-metrics]
+    restart: unless-stopped
+    user: "0:0"
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    environment:
+      ELASTIC_OTLP_ENDPOINT: ${ELASTIC_OTLP_ENDPOINT:?Set managed OTLP endpoint}
+      ELASTIC_OTLP_API_KEY: ${ELASTIC_OTLP_API_KEY:?Set managed OTLP API key}
+    volumes:
+      - ./observability/docker-metrics.yml:/etc/otelcol-contrib/config.yaml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro

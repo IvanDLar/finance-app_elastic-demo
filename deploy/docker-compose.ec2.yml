@@ -1,4 +1,17 @@
 services:
+  docker-metrics:
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    restart: unless-stopped
+    user: "0:0"
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    environment:
+      ELASTIC_OTLP_ENDPOINT: ${ELASTIC_OTLP_ENDPOINT:-}
+      ELASTIC_OTLP_API_KEY: ${ELASTIC_OTLP_API_KEY:-}
+      OTEL_RESOURCE_ATTRIBUTES: host.name=coinleaf-ec2,deployment.environment=ec2
+    volumes:
+      - ./observability/docker-metrics.yml:/etc/otelcol-contrib/config.yaml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
   # Compose v2.24.4+. Only the authenticated gateway publishes ports.
   client-ui:
     ports: !reset []
@@ -10,13 +23,10 @@ services:
   money:
     environment:
       COINLEAF_COGNITO_ISSUER: ${OAUTH2_PROXY_OIDC_ISSUER_URL:?Missing Cognito issuer}
+  pricing:
+    environment:
+      DEPLOYMENT_ENVIRONMENT: ec2
   otel-collector:
-    ports: !reset []
-  apm-server:
-    ports: !reset []
-  elasticsearch:
-    ports: !reset []
-  kibana:
     ports: !reset []
 
   oauth2-proxy:

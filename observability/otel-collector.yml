@@ -52,6 +52,14 @@ receivers:
         timestamp:
           parse_from: attributes.time
           layout: '%Y-%m-%dT%H:%M:%S.%f%z'
+  filelog/pricing:
+    include: [/var/log/apps/pricing/*.json]
+    start_at: end
+    operators:
+      - type: json_parser
+        timestamp:
+          parse_from: attributes.time
+          layout: '%Y-%m-%dT%H:%M:%S.%f%z'
   filelog/mock-stripe:
     include: [/var/log/apps/mock-stripe/*.json]
     start_at: beginning
@@ -101,6 +109,17 @@ processors:
       - key: deployment.environment
         value: local
         action: upsert
+  resource/logs-pricing:
+    attributes:
+      - key: data_stream.dataset
+        value: coinleaf.pricing
+        action: upsert
+      - key: service.name
+        value: pricing
+        action: upsert
+      - key: deployment.environment
+        value: local
+        action: upsert
   resource/logs-mock-stripe:
     attributes:
       - key: service.name
@@ -144,6 +163,10 @@ service:
     logs/payments:
       receivers: [filelog/payments]
       processors: [memory_limiter, resource/logs-payments, batch]
+      exporters: [otlphttp/elastic-apm, debug]
+    logs/pricing:
+      receivers: [filelog/pricing]
+      processors: [memory_limiter, resource/logs-pricing, batch]
       exporters: [otlphttp/elastic-apm, debug]
     logs/mock-stripe:
       receivers: [filelog/mock-stripe]

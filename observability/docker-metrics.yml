@@ -1,0 +1,24 @@
+receivers:
+  docker_stats:
+    endpoint: unix:///var/run/docker.sock
+    collection_interval: 30s
+
+processors:
+  resource_detection:
+    detectors: [env, system]
+    timeout: 5s
+  batch:
+    timeout: 5s
+
+exporters:
+  otlp_http/elastic:
+    endpoint: ${env:ELASTIC_OTLP_ENDPOINT}
+    headers:
+      Authorization: "ApiKey ${env:ELASTIC_OTLP_API_KEY}"
+
+service:
+  pipelines:
+    metrics/docker:
+      receivers: [docker_stats]
+      processors: [resource_detection, batch]
+      exporters: [otlp_http/elastic]

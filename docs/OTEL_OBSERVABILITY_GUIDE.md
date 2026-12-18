@@ -1,3 +1,5 @@
+> This guide contains historical local Elastic stack examples. The current Compose stack exports to Elastic Cloud managed OTLP. Use the README for deployment.
+
 # OpenTelemetry follow-along guide
 
 > The Collector now exports to Elastic Cloud's managed OTLP endpoint using the
@@ -660,3 +662,65 @@ them; those values are not telemetry. The local Kafka broker is intended for a
 trusted development network. These tracing attributes do not measure Kafka
 consumer lag: that requires broker/consumer metrics or Kafka's command-line
 consumer-group tools.
+## Pricing availability rehearsal
+
+Sign in to the Cognito-protected EC2 deployment and open
+**Store → Pricing availability demo**. Any signed-in user can operate the
+selector. The selected mode and synthetic traffic are shared across sessions.
+
+**Healthy traffic** generates up to five synthetic HTTP quotes per second for
+75 minutes. **Gradual degradation** runs for 15 minutes and targets 0.20%,
+0.40%, then 0.80% HTTP 503s in five-minute stages. Those responses simulate a
+producer timeout before the send. Successful requests still publish and receive
+acknowledgment on the dedicated `pricing-demo-quotes` topic. The checkout and
+`payment-requests` paths are separate. Select **Healthy traffic** again to
+demonstrate recovery, then **Stopped** to end the rehearsal. A service restart
+also clears an active run.
+
+### Create the objectives and alert
+
+1. Start **Healthy traffic**. In Elastic Discover, confirm request completion
+   documents for `service.name: pricing` and the quote route. With managed OTLP
+   use `logs-coinleaf.pricing.otel-*` and the fields below. Confirm the stream
+   and field names in Discover before saving the SLO. The ratio uses one
+   completion document per HTTP quote, so producer error logs, control
+   requests, and probes do not affect either count.
+2. Create a **Custom query** SLO with **Occurrences**, a **rolling 30-day**
+   window, and target **99.99%**. Use these KQL queries:
+
+   - **Query filter** `service.name: "pricing" and attributes.route: "GET /v1/pricing/demo/quote"`
+   - **Total query** `attributes.status: *`
+   - **Good query** `attributes.status < 500`
+
+   The availability SLI is `1 − (HTTP 5xx responses / total quote responses)`.
+   Create a second SLO with the same indicator and an illustrative **99.00%**
+   target. For a real contract, use its actual measurement window, eligible
+   requests, and exclusions.
+3. Create an **SLO burn rate** rule for the **99.99%** SLO. For this rehearsal,
+   configure a **1-hour long lookback**, **5-minute short lookback**, **2× burn
+   rate** threshold, and a **1-minute** check interval. Both lookbacks must
+   exceed the threshold. An alert appears in Kibana without a connector. Add
+   a connector if the on-call team should receive a notification.
+
+   [Elastic SLO setup](https://www.elastic.co/docs/solutions/observability/incident-management/create-an-slo) · [Burn rate rule](https://www.elastic.co/docs/solutions/observability/incident-management/create-an-slo-burn-rate-rule)
+
+### Run it during the panel
+
+Run healthy traffic for about an hour before the rehearsal, then start
+degradation ahead of the alert walkthrough. With a full healthy hour, allow
+roughly 7–10 minutes plus ingest and rule latency for the demo threshold, and
+save a confirmed alert and trace window as a fallback. Timing depends on actual
+request volume and arrival of the telemetry.
+
+Show the alert, the two objectives, then open a failed pricing trace. Look for
+the `pricing.quote.publish` span on `pricing-demo-quotes` with
+`coinleaf.demo.simulated: true`, or find the trace-correlated
+`simulated pricing Kafka publish timeout` log. Open a successful quote from
+the same interval to show that other sends still complete. Switch back to
+healthy traffic and show new HTTP 200s. The alert clears after the relevant
+evaluation window recovers.
+
+Talk track: “At 0.20% errors we’re serving 99.80% of these quotes successfully.
+That’s still above the 99% contract target in this scenario, but it burns the
+99.99% internal error budget at 20× its sustainable rate if sustained. Kraken
+has time to investigate while most quotes are still succeeding.”

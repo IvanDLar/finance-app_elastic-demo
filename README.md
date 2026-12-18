@@ -2,9 +2,8 @@
 
 The Collector is configured to send traces, metrics, and application logs to
 Elastic Cloud's managed OTLP intake. Set `ELASTIC_OTLP_ENDPOINT` and
-`ELASTIC_OTLP_API_KEY` in the ignored `.env` file; see `.env.example`. The
-local Elasticsearch/APM containers remain available but are no longer the
-Collector's destination. See the [architecture diagrams](docs/ARCHITECTURE.md)
+`ELASTIC_OTLP_API_KEY` in the ignored `.env` file; see `.env.example`. Elastic storage and Kibana
+are provided by your cloud project. See the [architecture diagrams](docs/ARCHITECTURE.md)
 for the application and telemetry paths.
 
 For a code-first explanation of traces, metrics, logs, propagation, the
@@ -50,8 +49,6 @@ The gateway validates the owner with `users` before creating a transaction in `m
 | `money` | Transaction domain API | `money-db` only |
 | `payments` | Mock checkout and premium billing | `payments-db` only |
 | `otel-collector` | OTLP ingestion, batching, log collection and export fan-out | none |
-| `apm-server` | Elastic's OTLP intake and APM document conversion | Elasticsearch only |
-| `elasticsearch`, `kibana` | Local telemetry storage and exploration UI | Elasticsearch volume |
 
 The three domain databases are isolated. The demo picker includes Alex Morgan and Blair Chen.
 
@@ -163,30 +160,18 @@ Example create body:
 
 ## Run it locally
 
-1. Give Elasticsearch the kernel setting it requires on Linux, if it is not already set:
+1. Configure the managed OTLP endpoint and API key in `.env` using
+   `.env.example` as a template. Set the cloud Elasticsearch endpoint and key
+   if you want transaction analytics.
+
+2. Start the stack.
 
    ```bash
-   sudo sysctl -w vm.max_map_count=262144
-   ```
-
-2. Optionally copy the image version defaults, then build and start the stack:
-
-   ```bash
-   cp .env.example .env
    docker compose up --build
    ```
 
-   The first run pulls the Elastic, PostgreSQL, Collector, Go, Node, and Nginx images. Elasticsearch and Kibana may take a minute to become ready.
-
-3. Open the services:
-
-   | URL | Use |
-   | --- | --- |
-   | [http://localhost:3000](http://localhost:3000) | Transaction UI |
-   | [http://localhost:8080/healthz](http://localhost:8080/healthz) | Gateway health |
-   | [http://localhost:5601](http://localhost:5601) | Kibana |
-   | [http://localhost:9200](http://localhost:9200) | Elasticsearch API |
-   | [http://localhost:8888/metrics](http://localhost:8888/metrics) | Collector's own Prometheus metrics |
+3. Open [Coinleaf](http://localhost:3000). Explore telemetry in your
+   Elastic Cloud project.
 
 4. Add, edit, and delete at least one transaction. In Kibana, use **Observability → APM → Services** and open `external-communications`, `money`, `users`, or `client-ui`. The transaction creation trace includes all four service hops. The UI creates browser spans and injects the W3C `traceparent` header into the gateway call.
 
@@ -198,7 +183,7 @@ docker compose logs -f otel-collector
 
 The `debug` exporter gives an immediate second destination for traces, metrics and logs; the `otlphttp/elastic-apm` exporter is the production-path destination in this demo.
 
-To reset databases and all Elasticsearch/APM data, use this intentionally destructive command:
+To reset the local databases and Docker volumes, use this destructive command:
 
 ```bash
 docker compose down -v
@@ -225,9 +210,8 @@ those entities to enqueue every affected transaction ID. Elasticsearch cannot
 join independent SQL tables automatically. Mapping changes for existing
 indices may require a versioned index and reindexing.
 
-For local Elasticsearch, the index requests two primaries and two replicas;
-replicas remain unassigned on a single node. Serverless manages shard settings
-and rejects explicit shard/replica counts. Watch `docker compose logs -f money` for retry errors, and inspect
+Set `ANALYTICS_SERVERLESS=true` for Serverless, which manages shard settings.
+Without `ELASTICSEARCH_URL`, the analytics publisher is disabled. Watch `docker compose logs -f money` for retry errors, and inspect
 `analytics_outbox` in PostgreSQL to see pending work. This is a demo polling
 publisher: it holds a database transaction during each Elasticsearch request;
 production use should account for throughput, failures, schema migrations,
@@ -273,7 +257,7 @@ configured Collector destination. See Elastic's [upstream Collector guidance](ht
 
 The committed stack implements all phases, but this sequence makes failures easy to isolate when adapting it to a real environment.
 
-1. **Boot the backing services.** Start `users-db`, `money-db`, Elasticsearch, Kibana, and APM Server. Confirm both PostgreSQL health checks and `curl http://localhost:9200` before introducing app traffic.
+1. **Boot the backing services.** Start the PostgreSQL databases and confirm their health checks. Verify your managed Elastic endpoint is configured.
 2. **Verify the Collector boundary.** Start `otel-collector`; its `debug` exporter makes it possible to prove receipt before relying on Kibana. Test its own endpoint with `curl http://localhost:8888/metrics`.
 3. **Start the domain services.** The Users and Money services wait for their dedicated database, expose `/healthz`, and can be tested directly from inside the Docker network. Confirm a call to Money creates database spans and request metrics in Collector logs.
 4. **Start the gateway.** Confirm `GET /healthz` verifies both upstream services. Test `POST /api/transactions` to establish trace propagation across the two domain services.
@@ -605,3 +589,32 @@ docker compose exec money-db psql -U money -d money -c 'SELECT id, description, 
 ## Deliberate demo boundaries
 
 Use synthetic financial data in the simulation. Cognito and the EC2 gateway control access to personal profiles, and the Money service applies shared-space membership rules. The simulation has no data retention policy or centralized migration runner. The code keeps user emails, transaction descriptions, amounts, and SQL statements out of span attributes.
+
+### Local Docker container metrics
+
+For local Docker metrics, use the standalone OpenTelemetry receiver and the
+managed OTLP endpoint configured in the root `.env`. This path collects
+Docker stats and sends them to Elastic. The optional Fleet agent can remain
+stopped when using this path to avoid duplicate collection.
+
+```bash
+docker --context default compose --profile fleet stop elastic-agent
+docker --context default compose -f docker-compose.yml -f deploy/docker-metrics.yml \
+  --profile docker-metrics up -d --no-deps docker-metrics
+docker --context default compose -f docker-compose.yml -f deploy/docker-metrics.yml \
+  --profile docker-metrics logs -f docker-metrics
+```
+
+Set `ELASTIC_OTLP_ENDPOINT` and `ELASTIC_OTLP_API_KEY` in the ignored
+`.env` file. The key needs managed OTLP write access. Check
+`metrics-*.otel-*` for documents with `resource.attributes.container.id`.
+Elastic's Docker OpenTelemetry Assets dashboards display these metrics.
+The collector needs access to the Docker socket, which grants powerful
+access to the host even when mounted read only.
+
+To stop the local metrics collector, run the following.
+
+```bash
+docker --context default compose -f docker-compose.yml -f deploy/docker-metrics.yml \
+  --profile docker-metrics stop docker-metrics
+```
