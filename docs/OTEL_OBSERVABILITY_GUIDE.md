@@ -678,9 +678,9 @@ Restarting external-communications resets the mode.
 Every probe goes through the existing `payments.enqueue` producer in
 external-communications, the `payment-requests` Kafka topic, and the
 `payments.process` consumer in Payments. All valid probes validate the cart
-and call `POST /mock-stripe`. During degradation, Mock Stripe returns HTTP 503
-for the selected probes and records the error on its own service span.
-Healthy probes receive HTTP 200.
+and call `POST /mock-stripe`. During degradation, Mock Stripe still returns
+HTTP 200 for the synthetic charge. Payments then rejects selected probes
+and records the failure on its own consumer span.
 Payments acknowledges the synthetic outcomes without writing checkout
 results, orders, or subscriptions. Ordinary checkout messages continue
 through the existing order flow.
@@ -703,12 +703,11 @@ objective and a **2× burn rate** rule with a one-hour long lookback and a
 five-minute short lookback. Alert timing depends on the observed traffic
 and ingest delay. [Elastic SLO setup](https://www.elastic.co/docs/solutions/observability/incident-management/create-an-slo) · [Burn rate rules](https://www.elastic.co/docs/solutions/observability/incident-management/create-an-slo-burn-rate-rule)
 
-Open a failed Payments trace and follow it from `payments.enqueue` to
-`payments.process`, then through the Payments HTTP client span to the Mock
-Stripe `POST /mock-stripe` span. Look for HTTP 503 and
-`error.type: simulated_provider_unavailable` on the provider span.
-In APM, filter the Mock Stripe service to `POST /mock-stripe` to see the
-increase in failed transactions. In Discover, filter
-`service.name: "mock-stripe" and attributes.reason: "simulated_provider_unavailable" and log.level: "ERROR"`
-to see the provider's error logs. Switch back to **Healthy traffic** and
+In APM, open **payments** and select the `payments.process` transaction to
+follow its failed transaction rate. Open a failed trace and follow it from
+`payments.enqueue` to `payments.process`. The Payments transaction shows
+`error.type: simulated_payment_rejection`, and the child Mock Stripe
+`POST /mock-stripe` span shows HTTP 200. In Discover, add
+`and attributes.reason: "simulated_payment_rejection"` to the Payments query
+to isolate the injected rejections. Switch back to **Healthy traffic** and
 verify fresh successful completion records.

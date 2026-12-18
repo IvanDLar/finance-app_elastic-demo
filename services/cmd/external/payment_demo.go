@@ -131,7 +131,7 @@ func (s *simulation) run(ctx context.Context, app *application) {
 			}
 			mode := paymentdemo.Healthy
 			if fail {
-				mode = paymentdemo.ProviderFailure
+				mode = paymentdemo.Rejection
 			}
 			body, _ := json.Marshal(checkoutRequest{
 				UserID: paymentdemo.UserID, IdempotencyKey: uuid.NewString(), Simulate: "success",

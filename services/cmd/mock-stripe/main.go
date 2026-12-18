@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/example/finance-apm-demo/services/internal/httpx"
-	"github.com/example/finance-apm-demo/services/internal/paymentdemo"
 	"github.com/example/finance-apm-demo/services/internal/telemetry"
 )
 
@@ -25,7 +24,7 @@ func main() {
 	defer tel.Shutdown(context.Background())
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", tel.HTTP("GET /healthz", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { httpx.JSON(w, 200, map[string]string{"status": "ok"}) })))
-	mux.Handle("POST /mock-stripe", tel.HTTP("POST /mock-stripe", mockStripe(tel)))
+	mux.Handle("POST /mock-stripe", tel.HTTP("POST /mock-stripe", http.HandlerFunc(mockStripe)))
 	server := &http.Server{Addr: ":8084", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -39,25 +38,17 @@ func main() {
 	_ = server.Shutdown(shutdown)
 }
 
-func mockStripe(tel *telemetry.Service) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var input struct {
-			Simulate string `json:"simulate"`
-		}
-		if httpx.Decode(r, &input) != nil {
-			httpx.Error(w, http.StatusBadRequest, "invalid mock request")
-			return
-		}
-		switch input.Simulate {
-		case "success":
-			httpx.JSON(w, http.StatusOK, map[string]string{"status": "succeeded"})
-		case "decline":
-			httpx.JSON(w, http.StatusPaymentRequired, map[string]string{"status": "declined"})
-		case paymentdemo.ProviderUnavailable:
-			tel.OperationError(r.Context(), "mock-stripe.charge", "simulated_provider_unavailable")
-			httpx.Error(w, http.StatusServiceUnavailable, "mock payment provider unavailable")
-		default:
-			httpx.Error(w, http.StatusBadRequest, "invalid mock request")
-		}
+func mockStripe(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Simulate string `json:"simulate"`
 	}
+	if httpx.Decode(r, &input) != nil || (input.Simulate != "success" && input.Simulate != "decline") {
+		httpx.Error(w, 400, "invalid mock request")
+		return
+	}
+	if input.Simulate == "decline" {
+		httpx.JSON(w, 402, map[string]string{"status": "declined"})
+		return
+	}
+	httpx.JSON(w, 200, map[string]string{"status": "succeeded"})
 }

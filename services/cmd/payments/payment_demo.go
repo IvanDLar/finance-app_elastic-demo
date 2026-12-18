@@ -39,21 +39,24 @@ func (a *app) handleCheckoutRehearsal(ctx context.Context, msg kafka.Message) bo
 		a.recordCheckoutRehearsal(ctx, "invalid_rehearsal_message")
 		return true
 	}
-	simulate := input.Simulate
+	var reject bool
 	switch mode {
 	case paymentdemo.Healthy:
-	case paymentdemo.ProviderFailure, paymentdemo.LegacyTimeout:
-		simulate = paymentdemo.ProviderUnavailable
+	case paymentdemo.Rejection, paymentdemo.LegacyProviderFailure, paymentdemo.LegacyTimeout:
+		reject = true
 	default:
 		a.recordCheckoutRehearsal(ctx, "invalid_rehearsal_message")
 		return true
 	}
 	chargeCtx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	approved, err := a.charge(chargeCtx, simulate)
-	if err != nil || !approved {
+	approved, err := a.charge(chargeCtx, input.Simulate)
+	switch {
+	case err != nil || !approved:
 		a.recordCheckoutRehearsal(ctx, "mock_provider_failure")
-	} else {
+	case reject:
+		a.recordCheckoutRehearsal(ctx, "simulated_payment_rejection")
+	default:
 		a.recordCheckoutRehearsal(ctx, "")
 	}
 	return true
@@ -68,6 +71,7 @@ func (a *app) recordCheckoutRehearsal(ctx context.Context, reason string) {
 			"operation", "payments.checkout.rehearsal", "outcome", "failure", "reason", reason)
 		return
 	}
+	span.SetStatus(codes.Ok, "")
 	a.tel.Log(ctx, slog.LevelInfo, "synthetic checkout completed",
 		"operation", "payments.checkout.rehearsal", "outcome", "success")
 }
