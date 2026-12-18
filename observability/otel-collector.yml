@@ -25,6 +25,8 @@ receivers:
         timestamp:
           parse_from: attributes.time
           layout: '%Y-%m-%dT%H:%M:%S.%f%z'
+        severity:
+          parse_from: attributes.level
   filelog/money:
     include: [/var/log/apps/money/*.json]
     start_at: beginning
@@ -34,6 +36,8 @@ receivers:
         timestamp:
           parse_from: attributes.time
           layout: '%Y-%m-%dT%H:%M:%S.%f%z'
+        severity:
+          parse_from: attributes.level
   filelog/external:
     include: [/var/log/apps/external/*.json]
     start_at: beginning
@@ -43,6 +47,8 @@ receivers:
         timestamp:
           parse_from: attributes.time
           layout: '%Y-%m-%dT%H:%M:%S.%f%z'
+        severity:
+          parse_from: attributes.level
   filelog/payments:
     include: [/var/log/apps/payments/*.json]
     start_at: beginning
@@ -52,6 +58,8 @@ receivers:
         timestamp:
           parse_from: attributes.time
           layout: '%Y-%m-%dT%H:%M:%S.%f%z'
+        severity:
+          parse_from: attributes.level
   filelog/mock-stripe:
     include: [/var/log/apps/mock-stripe/*.json]
     start_at: beginning
@@ -61,6 +69,8 @@ receivers:
         timestamp:
           parse_from: attributes.time
           layout: '%Y-%m-%dT%H:%M:%S.%f%z'
+        severity:
+          parse_from: attributes.level
 
 processors:
   memory_limiter:

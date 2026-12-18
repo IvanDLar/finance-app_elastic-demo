@@ -55,7 +55,7 @@ func buildAnalyticsDocument(t transaction) analyticsDocument {
 const analyticsMapping = `{"settings":{"number_of_shards":2,"number_of_replicas":2},"mappings":{"dynamic":"strict","properties":{"transaction_id":{"type":"keyword"},"user_id":{"type":"keyword"},"title":{"type":"text","fields":{"keyword":{"type":"keyword","ignore_above":256}}},"payee":{"type":"text","fields":{"keyword":{"type":"keyword","ignore_above":256}}},"quantity":{"type":"scaled_float","scaling_factor":100},"currency":{"type":"keyword"},"category":{"type":"keyword"},"transaction_date":{"type":"date"},"created_at":{"type":"date"},"updated_at":{"type":"date"}}}}`
 
 func (a *application) runAnalyticsPublisher(ctx context.Context, endpoint, index string) {
-	client := a.tel.Client()
+	client := a.tel.ElasticsearchClient()
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
 	mappingReady := false
