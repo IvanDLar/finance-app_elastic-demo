@@ -677,10 +677,11 @@ Restarting external-communications resets the mode.
 
 Every probe goes through the existing `payments.enqueue` producer in
 external-communications, the `payment-requests` Kafka topic, and the
-`payments.process` consumer in Payments. All valid probes validate the cart
-and call `POST /mock-stripe`. During degradation, Mock Stripe still returns
-HTTP 200 for the synthetic charge. Payments then rejects selected probes
-and records the failure on its own consumer span.
+`payments.process` consumer in Payments. The synthetic checkout sends the
+valid two-letter billing country `US`. During degradation, selected probes
+exercise a faulty mapping that expands it to `USA`. The Payments entity
+accepts supported two-letter country codes, so the mapping fails before
+`POST /mock-stripe`. Healthy probes map successfully and call the provider.
 Payments acknowledges the synthetic outcomes without writing checkout
 results, orders, or subscriptions. Ordinary checkout messages continue
 through the existing order flow.
@@ -706,8 +707,9 @@ and ingest delay. [Elastic SLO setup](https://www.elastic.co/docs/solutions/obse
 In APM, open **payments** and select the `payments.process` transaction to
 follow its failed transaction rate. Open a failed trace and follow it from
 `payments.enqueue` to `payments.process`. The Payments transaction shows
-`error.type: simulated_payment_rejection`, and the child Mock Stripe
-`POST /mock-stripe` span shows HTTP 200. In Discover, add
-`and attributes.reason: "simulated_payment_rejection"` to the Payments query
-to isolate the injected rejections. Switch back to **Healthy traffic** and
+`error.type: billing_country_mapping_error`. Its child
+`payments.map_request` span shows `US` as the input and `USA` as the mapped
+value. A healthy trace continues past mapping to Mock Stripe. In Discover,
+add `and attributes.reason: "billing_country_mapping_error"` to the Payments
+query to isolate the injected failures. Switch back to **Healthy traffic** and
 verify fresh successful completion records.

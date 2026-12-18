@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -12,6 +13,18 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 )
+
+const billingCountryMappingError = "billing_country_mapping_error"
+
+type rehearsalCheckoutRequest struct {
+	checkoutInput
+	BillingCountry string `json:"billing_country"`
+}
+
+type rehearsalPayment struct {
+	billingCountry string
+	providerMode   string
+}
 
 // handleCheckoutRehearsal recognizes broker-only demo messages before normal
 // checkout can write an order, update a subscription, or save a result.
@@ -29,37 +42,70 @@ func (a *app) handleCheckoutRehearsal(ctx context.Context, msg kafka.Message) bo
 	}
 	span := trace.SpanFromContext(ctx)
 	span.SetAttributes(attribute.Bool("coinleaf.demo.simulated", true))
-	var input checkoutInput
+	var input rehearsalCheckoutRequest
 	if markers != 1 || string(msg.Key) != paymentdemo.UserID ||
 		json.Unmarshal(msg.Value, &input) != nil || input.UserID != paymentdemo.UserID {
 		a.recordCheckoutRehearsal(ctx, "invalid_rehearsal_message")
 		return true
 	}
-	if _, err := validate(&input); err != nil {
+	if _, err := validate(&input.checkoutInput); err != nil {
 		a.recordCheckoutRehearsal(ctx, "invalid_rehearsal_message")
 		return true
 	}
-	var reject bool
+	var useFaultyMapping bool
 	switch mode {
 	case paymentdemo.Healthy:
-	case paymentdemo.Rejection, paymentdemo.LegacyProviderFailure, paymentdemo.LegacyTimeout:
-		reject = true
+	case paymentdemo.MappingRegression, paymentdemo.LegacyRejection, paymentdemo.LegacyProviderFailure, paymentdemo.LegacyTimeout:
+		useFaultyMapping = true
 	default:
 		a.recordCheckoutRehearsal(ctx, "invalid_rehearsal_message")
 		return true
 	}
+	payment, err := a.mapRehearsalPayment(ctx, input, useFaultyMapping)
+	if err != nil {
+		a.recordCheckoutRehearsal(ctx, billingCountryMappingError)
+		return true
+	}
+	span.SetAttributes(attribute.String("coinleaf.payment.billing_country", payment.billingCountry))
+
 	chargeCtx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	approved, err := a.charge(chargeCtx, input.Simulate)
-	switch {
-	case err != nil || !approved:
+	approved, err := a.charge(chargeCtx, payment.providerMode)
+	if err != nil || !approved {
 		a.recordCheckoutRehearsal(ctx, "mock_provider_failure")
-	case reject:
-		a.recordCheckoutRehearsal(ctx, "simulated_payment_rejection")
-	default:
+	} else {
 		a.recordCheckoutRehearsal(ctx, "")
 	}
 	return true
+}
+
+func (a *app) mapRehearsalPayment(ctx context.Context, input rehearsalCheckoutRequest, useFaultyMapping bool) (rehearsalPayment, error) {
+	_, span := a.tel.StartSpan(ctx, "payments.map_request")
+	defer span.End()
+
+	country := input.BillingCountry
+	if country == "" {
+		// Synthetic messages produced before billing_country was added represent US checkouts.
+		country = paymentdemo.BillingCountryUS
+	}
+	if useFaultyMapping && country == paymentdemo.BillingCountryUS {
+		span.SetAttributes(
+			attribute.String("coinleaf.payment.billing_country", country),
+			attribute.String("coinleaf.payment.mapped_billing_country", "USA"),
+		)
+		country = "USA"
+	}
+
+	switch country {
+	case paymentdemo.BillingCountryUS, "CA":
+		return rehearsalPayment{billingCountry: country, providerMode: input.Simulate}, nil
+	default:
+		err := errors.New("cannot map billing country to a supported two-letter payment country")
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+		span.SetAttributes(attribute.String("error.type", billingCountryMappingError))
+		return rehearsalPayment{}, err
+	}
 }
 
 func (a *app) recordCheckoutRehearsal(ctx context.Context, reason string) {

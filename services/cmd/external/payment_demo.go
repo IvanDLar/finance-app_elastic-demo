@@ -131,11 +131,17 @@ func (s *simulation) run(ctx context.Context, app *application) {
 			}
 			mode := paymentdemo.Healthy
 			if fail {
-				mode = paymentdemo.Rejection
+				mode = paymentdemo.MappingRegression
 			}
-			body, _ := json.Marshal(checkoutRequest{
-				UserID: paymentdemo.UserID, IdempotencyKey: uuid.NewString(), Simulate: "success",
-				Items: []storeItem{{ProductID: "theme-pack", Quantity: 1}},
+			body, _ := json.Marshal(struct {
+				checkoutRequest
+				BillingCountry string `json:"billing_country"`
+			}{
+				checkoutRequest: checkoutRequest{
+					UserID: paymentdemo.UserID, IdempotencyKey: uuid.NewString(), Simulate: "success",
+					Items: []storeItem{{ProductID: "theme-pack", Quantity: 1}},
+				},
+				BillingCountry: paymentdemo.BillingCountryUS,
 			})
 			_ = app.publishPayment(ctx, paymentdemo.UserID, body, mode)
 		}

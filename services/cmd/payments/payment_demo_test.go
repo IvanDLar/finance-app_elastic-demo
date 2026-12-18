@@ -36,6 +36,7 @@ func TestCheckoutRehearsalStaysOutOfOrderProcessing(t *testing.T) {
 
 	recorder := tracetest.NewSpanRecorder()
 	tracer := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)).Tracer("payments")
+	tel.Tracer = tracer
 	var charges atomic.Int32
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		charges.Add(1)
@@ -58,30 +59,50 @@ func TestCheckoutRehearsalStaysOutOfOrderProcessing(t *testing.T) {
 	defer provider.Close()
 	// No database is attached, so the rehearsal cannot write checkout state.
 	app := &app{tel: tel, client: tel.Client(), providerURL: provider.URL}
-	msg := kafka.Message{
-		Key:   []byte(paymentdemo.UserID),
-		Value: []byte(fmt.Sprintf(`{"user_id":%q,"idempotency_key":%q,"items":[{"product_id":"theme-pack","quantity":1}]}`, paymentdemo.UserID, uuid.NewString())),
-	}
+	msg := kafka.Message{Key: []byte(paymentdemo.UserID)}
 	for _, test := range []struct {
-		mode string
-		want codes.Code
+		mode, country string
+		want          codes.Code
+		providerCalls int32
 	}{
-		{paymentdemo.Healthy, codes.Ok},
-		{paymentdemo.Rejection, codes.Error},
-		{paymentdemo.LegacyProviderFailure, codes.Error},
-		{paymentdemo.LegacyTimeout, codes.Error},
-		{"invalid", codes.Error},
+		{paymentdemo.Healthy, "US", codes.Ok, 1},
+		{paymentdemo.MappingRegression, "US", codes.Error, 0},
+		{paymentdemo.MappingRegression, "CA", codes.Ok, 1},
+		{paymentdemo.LegacyRejection, "", codes.Error, 0},
+		{paymentdemo.LegacyProviderFailure, "", codes.Error, 0},
+		{paymentdemo.LegacyTimeout, "", codes.Error, 0},
+		{"invalid", "US", codes.Error, 0},
 	} {
 		ctx, span := tracer.Start(context.Background(), "payments.process")
+		msg.Value = []byte(fmt.Sprintf(`{"user_id":%q,"idempotency_key":%q,"items":[{"product_id":"theme-pack","quantity":1}],"billing_country":%q}`,
+			paymentdemo.UserID, uuid.NewString(), test.country))
 		msg.Headers = []kafka.Header{{Key: paymentdemo.Header, Value: []byte(test.mode)}}
+		before := charges.Load()
 		handled := app.handleCheckoutRehearsal(ctx, msg)
 		span.End()
 		if !handled {
 			t.Fatalf("rehearsal %q escaped into checkout", test.mode)
 		}
+		if calls := charges.Load() - before; calls != test.providerCalls {
+			t.Fatalf("provider calls for %q (%s) = %d, want %d", test.mode, test.country, calls, test.providerCalls)
+		}
 		ended := recorder.Ended()
 		if status := ended[len(ended)-1].Status().Code; status != test.want {
-			t.Fatalf("Payments span for %q has status %v, want %v", test.mode, status, test.want)
+			t.Fatalf("Payments span for %q (%s) has status %v, want %v", test.mode, test.country, status, test.want)
+		}
+		if test.mode == paymentdemo.MappingRegression && test.country == "US" {
+			mapping := ended[len(ended)-2]
+			if mapping.Name() != "payments.map_request" || mapping.Status().Code != codes.Error ||
+				mapping.Parent().SpanID() != span.SpanContext().SpanID() {
+				t.Fatalf("expected a failed mapping span directly under payments.process, got %q (%v)", mapping.Name(), mapping.Status())
+			}
+			attrs := make(map[string]string)
+			for _, attr := range mapping.Attributes() {
+				attrs[string(attr.Key)] = attr.Value.AsString()
+			}
+			if attrs["coinleaf.payment.billing_country"] != "US" || attrs["coinleaf.payment.mapped_billing_country"] != "USA" {
+				t.Fatalf("mapping span should explain the country mismatch, got %v", attrs)
+			}
 		}
 	}
 	logs, err := os.ReadFile(logPath)
@@ -92,16 +113,13 @@ func TestCheckoutRehearsalStaysOutOfOrderProcessing(t *testing.T) {
 	for _, line := range strings.Split(string(logs), "\n") {
 		if strings.Contains(line, `"level":"ERROR"`) &&
 			strings.Contains(line, `"msg":"synthetic checkout failed"`) &&
-			strings.Contains(line, `"reason":"simulated_payment_rejection"`) {
+			strings.Contains(line, `"reason":"billing_country_mapping_error"`) {
 			foundRejection = true
 			break
 		}
 	}
 	if !foundRejection {
-		t.Fatal("Payments rejection did not emit a structured ERROR log")
-	}
-	if got := charges.Load(); got != 4 {
-		t.Fatalf("mock provider calls = %d, want 4 for the healthy and rejected probes", got)
+		t.Fatal("Payments mapping failure did not emit a structured ERROR log")
 	}
 	msg.Headers = nil
 	if !app.handleCheckoutRehearsal(context.Background(), msg) {
@@ -113,8 +131,8 @@ func TestCheckoutRehearsalStaysOutOfOrderProcessing(t *testing.T) {
 	}
 }
 
-func TestOrdinaryCheckoutCannotSelectRehearsalRejection(t *testing.T) {
-	input := checkoutInput{UserID: uuid.NewString(), IdempotencyKey: uuid.NewString(), Simulate: paymentdemo.Rejection}
+func TestOrdinaryCheckoutCannotSelectRehearsalMappingRegression(t *testing.T) {
+	input := checkoutInput{UserID: uuid.NewString(), IdempotencyKey: uuid.NewString(), Simulate: paymentdemo.MappingRegression}
 	if _, err := validate(&input); err == nil || err.Error() != "invalid mock outcome" {
 		t.Fatalf("want invalid mock outcome, got %v", err)
 	}
