@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,7 +18,8 @@ import (
 )
 
 func TestCheckoutRehearsalStaysOutOfOrderProcessing(t *testing.T) {
-	t.Setenv("LOG_PATH", t.TempDir()+"/payments.json")
+	logPath := t.TempDir() + "/payments.json"
+	t.Setenv("LOG_PATH", logPath)
 	tel, err := telemetry.New(context.Background(), "payments")
 	if err != nil {
 		t.Fatal(err)
@@ -44,6 +47,22 @@ func TestCheckoutRehearsalStaysOutOfOrderProcessing(t *testing.T) {
 		if !app.handleCheckoutRehearsal(context.Background(), msg) {
 			t.Fatalf("rehearsal %q escaped into checkout", mode)
 		}
+	}
+	logs, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var foundTimeout bool
+	for _, line := range strings.Split(string(logs), "\n") {
+		if strings.Contains(line, `"level":"ERROR"`) &&
+			strings.Contains(line, `"msg":"synthetic checkout failed"`) &&
+			strings.Contains(line, `"reason":"simulated_processing_timeout"`) {
+			foundTimeout = true
+			break
+		}
+	}
+	if !foundTimeout {
+		t.Fatal("simulated timeout did not emit a structured ERROR log")
 	}
 	if got := charges.Load(); got != 1 {
 		t.Fatalf("mock provider calls = %d, want 1 for only the healthy probe", got)

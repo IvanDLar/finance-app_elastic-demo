@@ -8,7 +8,7 @@ type Premium = { active: boolean; expires_at?: string | null; next_billing_at?: 
 type Order = { id: string; status: string; currency: string; total_cents: number; created_at: string };
 const money = (cents: number, currency = 'USD') => new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(cents / 100);
 
-type CheckoutRehearsalMode = 'stopped' | 'healthy' | 'degrading';
+type CheckoutRehearsalMode = 'stopped' | 'healthy' | 'degrading' | 'severe_degradation';
 type CheckoutRehearsalStatus = { mode: CheckoutRehearsalMode; ends_at?: string; failure_bps: number };
 
 function CheckoutRehearsal() {
@@ -65,6 +65,7 @@ function CheckoutRehearsal() {
       <option value="stopped">Stopped</option>
       <option value="healthy">Healthy traffic</option>
       <option value="degrading">Gradual degradation</option>
+      <option value="severe_degradation">Severe degradation (up to 40%)</option>
     </select>
     <span role="status">{status.mode === 'stopped' ? 'No synthetic checkouts running.' :
       `Target simulated failures ${(status.failure_bps / 100).toFixed(2)}%. Stops at ${new Date(status.ends_at!).toLocaleTimeString()}.`}</span>

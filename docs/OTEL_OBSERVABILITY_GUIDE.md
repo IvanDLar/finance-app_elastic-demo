@@ -669,8 +669,11 @@ Sign in to Coinleaf on EC2 and open **Store → Checkout availability demo**.
 The mode is shared across signed-in sessions. **Healthy traffic** sends up to
 five synthetic checkouts per second for 75 minutes. **Gradual degradation**
 runs for 15 minutes and targets 0.20%, 0.40%, then 0.80% failures in five-minute
-stages. Choose **Healthy traffic** to demonstrate recovery or **Stopped** to
-end the run. Restarting external-communications resets the mode.
+stages, with an immediate failure on the first synthetic checkout.
+**Severe degradation (up to 40%)** ramps from 0% to 40% over five minutes,
+holds there for five minutes, then stops. Choose **Healthy traffic** to
+demonstrate recovery or **Stopped** to end either run early.
+Restarting external-communications resets the mode.
 
 Every probe goes through the existing `payments.enqueue` producer in
 external-communications, the `payment-requests` Kafka topic, and the
@@ -688,6 +691,7 @@ Use the Payments completion logs in Discover. For managed OTLP, start with
 occurrence-based Custom query SLO.
 
 - **Query filter** `service.name: "payments" and attributes.operation: "payments.checkout.rehearsal"`
+- **Error logs** Add `and log.level: "ERROR"` to the query filter.
 - **Total query** `attributes.outcome: *`
 - **Good query** `attributes.outcome: "success"`
 

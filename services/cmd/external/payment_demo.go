@@ -13,10 +13,15 @@ import (
 )
 
 const (
-	stopped   = "stopped"
-	healthy   = "healthy"
-	degrading = "degrading"
-	stage     = 5 * time.Minute
+	stopped           = "stopped"
+	healthy           = "healthy"
+	degrading         = "degrading"
+	severeDegradation = "severe_degradation"
+
+	stage           = 5 * time.Minute
+	fullRateBPS     = 10_000
+	gradualStartBPS = 20
+	severeMaxBPS    = 4_000
 )
 
 type simulation struct {
@@ -45,6 +50,8 @@ func (s *simulation) statusLocked(now time.Time) simulationStatus {
 		duration = 75 * time.Minute
 	case degrading:
 		duration = 3 * stage
+	case severeDegradation:
+		duration = 2 * stage
 	default:
 		return simulationStatus{Mode: stopped}
 	}
@@ -54,10 +61,13 @@ func (s *simulation) statusLocked(now time.Time) simulationStatus {
 		return simulationStatus{Mode: stopped}
 	}
 	result := simulationStatus{Mode: s.mode, EndsAt: &ends}
-	if s.mode == degrading {
+	elapsed := max(0, now.Sub(s.started))
+	switch s.mode {
+	case degrading:
 		// Target 0.20%, 0.40%, then 0.80% failures in five-minute stages.
-		elapsed := max(0, now.Sub(s.started))
-		result.FailureBPS = 20 << (elapsed / stage)
+		result.FailureBPS = gradualStartBPS << (elapsed / stage)
+	case severeDegradation:
+		result.FailureBPS = int(min(elapsed, stage) * severeMaxBPS / stage)
 	}
 	return result
 }
@@ -71,7 +81,7 @@ func (s *simulation) changeMode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch input.Mode {
-	case stopped, healthy, degrading:
+	case stopped, healthy, degrading, severeDegradation:
 	default:
 		httpx.Error(w, http.StatusBadRequest, "invalid demo mode")
 		return
@@ -81,6 +91,10 @@ func (s *simulation) changeMode(w http.ResponseWriter, r *http.Request) {
 	status := s.statusLocked(now)
 	if input.Mode != status.Mode {
 		s.mode, s.started, s.faultBudget = input.Mode, now, 0
+		if s.mode == degrading {
+			// Emit a probe failure on the first checkout, then space failures at the target rate.
+			s.faultBudget = fullRateBPS - gradualStartBPS
+		}
 		status = s.statusLocked(now)
 	}
 	s.mu.Unlock()
@@ -96,8 +110,8 @@ func (s *simulation) nextCheckout(now time.Time) (running, fail bool) {
 	}
 	// Space failures across requests instead of randomly clustering them.
 	s.faultBudget += status.FailureBPS
-	if s.faultBudget >= 10000 {
-		s.faultBudget -= 10000
+	if s.faultBudget >= fullRateBPS {
+		s.faultBudget -= fullRateBPS
 		return true, true
 	}
 	return true, false

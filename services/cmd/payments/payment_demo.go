@@ -63,7 +63,7 @@ func (a *app) recordCheckoutRehearsal(ctx context.Context, reason string) {
 	if reason != "" {
 		span.SetStatus(codes.Error, reason)
 		span.SetAttributes(attribute.String("error.type", reason))
-		a.tel.Log(ctx, slog.LevelError, "synthetic checkout completed",
+		a.tel.Log(ctx, slog.LevelError, "synthetic checkout failed",
 			"operation", "payments.checkout.rehearsal", "outcome", "failure", "reason", reason)
 		return
 	}
