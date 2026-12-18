@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
-	"io"
+	"encoding/json"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/example/finance-apm-demo/services/internal/httpx"
+	"github.com/example/finance-apm-demo/services/internal/paymentdemo"
+	"github.com/google/uuid"
 )
 
 const (
@@ -85,7 +87,7 @@ func (s *simulation) changeMode(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, status)
 }
 
-func (s *simulation) nextQuote(now time.Time) (running, fail bool) {
+func (s *simulation) nextCheckout(now time.Time) (running, fail bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	status := s.statusLocked(now)
@@ -101,7 +103,7 @@ func (s *simulation) nextQuote(now time.Time) (running, fail bool) {
 	return true, false
 }
 
-func (s *simulation) run(ctx context.Context, client *http.Client, quoteURL string) {
+func (s *simulation) run(ctx context.Context, app *application) {
 	ticker := time.NewTicker(200 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -109,22 +111,19 @@ func (s *simulation) run(ctx context.Context, client *http.Client, quoteURL stri
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			running, fail := s.nextQuote(time.Now())
+			running, fail := s.nextCheckout(time.Now())
 			if !running {
 				continue
 			}
-			request, err := http.NewRequestWithContext(ctx, http.MethodGet, quoteURL, nil)
-			if err != nil {
-				return
-			}
+			mode := paymentdemo.Healthy
 			if fail {
-				request.Header.Set("X-Pricing-Demo-Fault", "timeout")
+				mode = paymentdemo.Timeout
 			}
-			response, err := client.Do(request)
-			if err == nil {
-				_, _ = io.Copy(io.Discard, response.Body)
-				_ = response.Body.Close()
-			}
+			body, _ := json.Marshal(checkoutRequest{
+				UserID: paymentdemo.UserID, IdempotencyKey: uuid.NewString(), Simulate: "success",
+				Items: []storeItem{{ProductID: "theme-pack", Quantity: 1}},
+			})
+			_ = app.publishPayment(ctx, paymentdemo.UserID, body, mode)
 		}
 	}
 }

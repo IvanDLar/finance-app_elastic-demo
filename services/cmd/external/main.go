@@ -52,7 +52,7 @@ func main() {
 		usersURL:    strings.TrimRight(envOr("USERS_URL", "http://users:8081"), "/"),
 		moneyURL:    strings.TrimRight(envOr("MONEY_URL", "http://money:8082"), "/"),
 		paymentsURL: strings.TrimRight(envOr("PAYMENTS_URL", "http://payments:8083"), "/"),
-		producer:    &kafka.Writer{Addr: kafka.TCP(envOr("KAFKA_BROKER", "kafka:9092")), Topic: envOr("PAYMENTS_TOPIC", "payment-requests"), Balancer: &kafka.Hash{}, RequiredAcks: kafka.RequireAll},
+		producer:    &kafka.Writer{Addr: kafka.TCP(envOr("KAFKA_BROKER", "kafka:9092")), Topic: envOr("PAYMENTS_TOPIC", "payment-requests"), Balancer: &kafka.Hash{}, RequiredAcks: kafka.RequireAll, BatchTimeout: 25 * time.Millisecond},
 		client:      tel.Client(),
 		tel:         tel,
 	}
@@ -74,6 +74,20 @@ func main() {
 	mux.Handle("GET /api/store/orders", app.safeStoreQuery("GET /api/store/orders", "/v1/store/orders"))
 	mux.Handle("GET /api/store/premium", app.safeStoreQuery("GET /api/store/premium", "/v1/store/premium"))
 	mux.Handle("GET /api/store/checkout/status", app.safeStoreQuery("GET /api/store/checkout/status", "/v1/store/checkout/status"))
+
+	if app.accountProfilesEnabled() {
+		demo := &simulation{}
+		mux.HandleFunc("GET /api/store/checkout/demo", func(w http.ResponseWriter, r *http.Request) {
+			httpx.JSON(w, http.StatusOK, demo.status(time.Now()))
+		})
+		mux.HandleFunc("POST /api/store/checkout/demo", demo.changeMode)
+		demoDone := make(chan struct{})
+		go func() {
+			defer close(demoDone)
+			demo.run(ctx, app)
+		}()
+		defer func() { <-demoDone }()
+	}
 
 	server := &http.Server{Addr: ":" + envOr("PORT", "8080"), Handler: cors(app.accountAccessMiddleware(mux)), ReadHeaderTimeout: 5 * time.Second}
 	go func() {

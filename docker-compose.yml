@@ -143,21 +143,6 @@ services:
       timeout: 3s
       retries: 20
 
-  pricing:
-    build:
-      context: ./services
-      args:
-        SERVICE: pricing
-    environment:
-      KAFKA_BROKER: kafka:9092
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
-      LOG_PATH: /var/log/apps/pricing/application.json
-    volumes:
-      - pricing-logs:/var/log/apps/pricing
-    depends_on:
-      kafka-init:
-        condition: service_completed_successfully
-
   payments:
     build:
       context: ./services
@@ -229,10 +214,8 @@ services:
         for attempt in $$(seq 1 90); do
           if /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic payment-requests --partitions 3 --replication-factor 1; then
             /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --describe --topic payment-requests | grep -Eq 'PartitionCount:[[:space:]]*3([[:space:]]|$$)' || { echo 'Existing payment-requests topic must have 3 partitions; no changes made' >&2; exit 1; }
-            if /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic pricing-demo-quotes --partitions 1 --replication-factor 1 --config retention.ms=3600000; then
-              echo 'Payment and pricing topics are ready'
-              exit 0
-            fi
+            echo 'Payment topic is ready'
+            exit 0
           fi
           sleep 2
         done
@@ -278,7 +261,6 @@ services:
       - users-logs:/var/log/apps/users:ro
       - money-logs:/var/log/apps/money:ro
       - payments-logs:/var/log/apps/payments:ro
-      - pricing-logs:/var/log/apps/pricing:ro
       - mock-stripe-logs:/var/log/apps/mock-stripe:ro
     ports:
       - "4317:4317"
@@ -292,7 +274,6 @@ volumes:
   users-logs:
   money-logs:
   payments-logs:
-  pricing-logs:
   users-db-data:
   money-db-data:
   payments-db-data:

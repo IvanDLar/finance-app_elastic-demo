@@ -8,11 +8,11 @@ type Premium = { active: boolean; expires_at?: string | null; next_billing_at?: 
 type Order = { id: string; status: string; currency: string; total_cents: number; created_at: string };
 const money = (cents: number, currency = 'USD') => new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(cents / 100);
 
-type PricingMode = 'stopped' | 'healthy' | 'degrading';
-type PricingStatus = { mode: PricingMode; ends_at?: string; failure_bps: number };
+type CheckoutRehearsalMode = 'stopped' | 'healthy' | 'degrading';
+type CheckoutRehearsalStatus = { mode: CheckoutRehearsalMode; ends_at?: string; failure_bps: number };
 
-function PricingDemo() {
-  const [status, setStatus] = useState<PricingStatus | null>(null);
+function CheckoutRehearsal() {
+  const [status, setStatus] = useState<CheckoutRehearsalStatus | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -22,9 +22,9 @@ function PricingDemo() {
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
       try {
-        const result = await tracedFetch('/pricing/demo', { signal: abort.signal }, 'pricing.demo.status');
+        const result = await tracedFetch('/store/checkout/demo', { signal: abort.signal }, 'checkout.rehearsal.status');
         if (result.ok) {
-          const data = await result.json() as PricingStatus;
+          const data = await result.json() as CheckoutRehearsalStatus;
           if (!abort.signal.aborted) setStatus(data);
         } else if (!abort.signal.aborted && [401, 403, 404].includes(result.status)) {
           setStatus(null);
@@ -42,31 +42,31 @@ function PricingDemo() {
     };
   }, [saving]);
 
-  async function changeMode(mode: PricingMode) {
+  async function changeMode(mode: CheckoutRehearsalMode) {
     setSaving(true);
     setError('');
     try {
-      setStatus(await apiFetch('/pricing/demo', {
+      setStatus(await apiFetch('/store/checkout/demo', {
         method: 'POST', body: JSON.stringify({ mode }),
-      }, 'pricing.demo.change'));
+      }, 'checkout.rehearsal.change'));
     } catch {
-      setError('Could not change the pricing demo mode. Check the current mode before retrying.');
+      setError('Could not change the checkout rehearsal mode. Check the current mode before retrying.');
     } finally {
       setSaving(false);
     }
   }
 
   if (!status) return null;
-  return <section className="store-notice" aria-labelledby="pricing-demo-heading">
-    <strong id="pricing-demo-heading">Pricing availability demo</strong>
-    <label htmlFor="pricing-demo-mode">Synthetic quote traffic</label>
-    <select id="pricing-demo-mode" value={status.mode} disabled={saving}
-      onChange={event => void changeMode(event.target.value as PricingMode)}>
+  return <section className="store-notice" aria-labelledby="checkout-rehearsal-heading">
+    <strong id="checkout-rehearsal-heading">Checkout availability demo</strong>
+    <label htmlFor="checkout-rehearsal-mode">Synthetic checkout traffic</label>
+    <select id="checkout-rehearsal-mode" value={status.mode} disabled={saving}
+      onChange={event => void changeMode(event.target.value as CheckoutRehearsalMode)}>
       <option value="stopped">Stopped</option>
       <option value="healthy">Healthy traffic</option>
       <option value="degrading">Gradual degradation</option>
     </select>
-    <span role="status">{status.mode === 'stopped' ? 'No synthetic quotes running.' :
+    <span role="status">{status.mode === 'stopped' ? 'No synthetic checkouts running.' :
       `Target simulated failures ${(status.failure_bps / 100).toFixed(2)}%. Stops at ${new Date(status.ends_at!).toLocaleTimeString()}.`}</span>
     {error && <span role="alert">{error}</span>}
   </section>;
@@ -163,7 +163,7 @@ export default function Store({ userId }: { userId: string }) {
   return <main className="store-page">
     <header className="store-header"><p className="store-eyebrow">COINLEAF STORE</p><h1>More from your money</h1><p>Choose premium time or add a little extra to your demo.</p></header>
     <div className="store-notice"><strong>Simulated checkout</strong><span>Payments use a mock Stripe provider. No card details are collected and no money is charged.</span></div>
-    {process.env.NEXT_PUBLIC_COGNITO_ENABLED === 'true' && <PricingDemo />}
+    {process.env.NEXT_PUBLIC_COGNITO_ENABLED === 'true' && <CheckoutRehearsal />}
     {loading ? <p>Loading store…</p> : <>
       {error && <p className="store-error" role="alert">{error}</p>}
       {order && <div className="store-success" role="status"><strong>Simulated payment complete</strong><span>Order {order.id} · {money(order.total_cents, order.currency)}. No real charge was made.</span></div>}

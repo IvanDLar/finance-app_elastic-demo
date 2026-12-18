@@ -23,9 +23,6 @@ services:
   money:
     environment:
       COINLEAF_COGNITO_ISSUER: ${OAUTH2_PROXY_OIDC_ISSUER_URL:?Missing Cognito issuer}
-  pricing:
-    environment:
-      DEPLOYMENT_ENVIRONMENT: ec2
   otel-collector:
     ports: !reset []
 

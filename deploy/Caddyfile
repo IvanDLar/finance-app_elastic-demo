@@ -38,7 +38,6 @@ https://{$APP_HOST} {
 		method POST
 		path /logout
 	}
-	@pricingDemo path /api/pricing/demo
 	@api path /api /api/*
 	@traces path /v1/traces
 	route {
@@ -73,15 +72,7 @@ https://{$APP_HOST} {
 		}
 		# Gate every other request, including Next.js assets and telemetry.
 		# Only navigation redirects. API/OTLP callers need an actual 401.
-		handle @pricingDemo {
-		forward_auth oauth2-proxy:4180 {
-			uri /oauth2/auth
-		}
-		reverse_proxy pricing:8085 {
-			header_up -Cookie
-		}
-	}
-	handle @api {
+		handle @api {
 			forward_auth oauth2-proxy:4180 {
 				uri /oauth2/auth
 				copy_headers X-Auth-Request-User X-Auth-Request-Email
