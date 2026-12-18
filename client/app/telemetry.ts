@@ -8,7 +8,7 @@ let initialized = false;
 function initTelemetry() {
   if (initialized || typeof window === 'undefined') return;
   initialized = true;
-  const provider = new WebTracerProvider({ resource: new Resource({ 'service.name': 'client-ui', 'service.version': '0.1.0', 'deployment.environment': 'local' }) });
+  const provider = new WebTracerProvider({ resource: new Resource({ 'service.name': 'client-ui', 'service.version': '0.1.0', 'deployment.environment': process.env.NEXT_PUBLIC_DEPLOYMENT_ENVIRONMENT || 'local' }) });
   const endpoint = process.env.NEXT_PUBLIC_OTEL_TRACES_ENDPOINT;
   if (endpoint) {
     try {

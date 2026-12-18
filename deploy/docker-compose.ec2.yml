@@ -1,3 +1,7 @@
+x-go-telemetry: &go-telemetry
+  DEPLOYMENT_ENVIRONMENT: ec2
+  OTEL_RESOURCE_ATTRIBUTES: host.name=coinleaf-ec2
+
 services:
   docker-metrics:
     image: otel/opentelemetry-collector-contrib:0.166.0
@@ -15,14 +19,25 @@ services:
   # Compose v2.24.4+. Only the authenticated gateway publishes ports.
   client-ui:
     ports: !reset []
+    build:
+      args:
+        NEXT_PUBLIC_DEPLOYMENT_ENVIRONMENT: ec2
   external-communications:
     ports: !reset []
     environment:
+      <<: *go-telemetry
       COINLEAF_COGNITO_ISSUER: ${OAUTH2_PROXY_OIDC_ISSUER_URL:?Missing Cognito issuer}
       COINLEAF_ADMIN_EMAIL: ${COINLEAF_ADMIN_EMAIL:-}
   money:
     environment:
+      <<: *go-telemetry
       COINLEAF_COGNITO_ISSUER: ${OAUTH2_PROXY_OIDC_ISSUER_URL:?Missing Cognito issuer}
+  users:
+    environment: *go-telemetry
+  payments:
+    environment: *go-telemetry
+  mock-stripe:
+    environment: *go-telemetry
   otel-collector:
     ports: !reset []
 

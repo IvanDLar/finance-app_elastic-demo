@@ -43,6 +43,8 @@ func New(ctx context.Context, serviceName string) (*Service, error) {
 	environment := envOr("DEPLOYMENT_ENVIRONMENT", "local")
 	res, err := resource.New(ctx,
 		resource.WithTelemetrySDK(),
+		resource.WithFromEnv(),
+		resource.WithDetectors(dockerContainerDetector{}),
 		resource.WithAttributes(
 			attribute.String("service.name", serviceName),
 			attribute.String("service.version", envOr("SERVICE_VERSION", "0.1.0")),

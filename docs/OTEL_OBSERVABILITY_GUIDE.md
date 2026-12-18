@@ -663,6 +663,17 @@ trusted development network. These tracing attributes do not measure Kafka
 consumer lag: that requires broker/consumer metrics or Kafka's command-line
 consumer-group tools.
 
+## EC2 container infrastructure
+
+The Docker Stats collector sends per-container metrics to
+`metrics-dockerstatsreceiver.otel-*`. The Go services include the same full
+`container.id` on their OpenTelemetry traces and metrics. In Applications,
+select the `ec2` environment and open a service’s **Infrastructure →
+Containers** tab. Use **Compare metrics in Discover** to inspect container
+metrics. Browser spans come from the browser and have no Docker container
+ID. The Next.js container, Kafka, and databases still have Docker Stats
+metrics and can be found directly in Metrics in Discover by container name.
+
 ## Checkout availability rehearsal
 
 Sign in to Coinleaf on EC2 and open **Store → Checkout availability demo**.
