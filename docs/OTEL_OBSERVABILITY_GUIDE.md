@@ -705,9 +705,12 @@ five-minute short lookback. Alert timing depends on the observed traffic
 and ingest delay. [Elastic SLO setup](https://www.elastic.co/docs/solutions/observability/incident-management/create-an-slo) · [Burn rate rules](https://www.elastic.co/docs/solutions/observability/incident-management/create-an-slo-burn-rate-rule)
 
 In APM, open **payments** and select the `payments.process` transaction to
-follow its failed transaction rate. Select **Messaging** as the transaction
-type. The Service Inventory row prefers the HTTP request transaction type
-when present, so it can show 0% while Kafka processing is failing.
+follow its failed transaction rate. Select **Request** as the transaction
+type for new traces. Payments assigns the Elastic request category to Kafka
+checkout processing so it contributes to the service inventory rate. The
+spans retain their Kafka consumer kind and messaging attributes. The
+inventory rate also includes other Payments requests, so use
+`payments.process` to isolate the rehearsal ramp.
 Open a failed trace and follow it from
 `payments.enqueue` to `payments.process`. The Payments transaction shows
 `error.type: billing_country_mapping_error`. Its child

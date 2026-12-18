@@ -57,7 +57,9 @@ test('propagates an HTTP client child span without transaction data', async () =
   assert.equal(spans[1].options.kind, 2);
   assert.equal(spans[1].parent.span, spans[0]);
   assert.equal(request.init.headers.get('traceparent'), spans[1].name);
-  assert.equal(spans[1].options.attributes['server.address'], 'localhost');
+  assert.equal(spans[1].options.attributes['peer.service'], 'external-communications');
+  assert.equal(spans[1].options.attributes['server.address'], undefined);
+  assert.equal(spans[1].options.attributes['server.port'], undefined);
   assert.equal(spans[1].options.attributes['http.request.method'], 'DELETE');
   assert.doesNotMatch(JSON.stringify(spans[1].options.attributes), /secret-id|private/);
   assert.equal(spans[1].attributes['http.response.status_code'], 200);

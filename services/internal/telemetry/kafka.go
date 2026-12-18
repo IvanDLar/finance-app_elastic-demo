@@ -39,6 +39,9 @@ func (s *Service) StartKafkaProducerSpan(ctx context.Context, topic, broker stri
 func (s *Service) StartKafkaConsumerSpan(ctx context.Context, topic, broker, group string, partition int, offset int64) (context.Context, trace.Span) {
 	attrs := kafkaAttributes(topic, broker, "process")
 	attrs = append(attrs,
+		// Treat checkout processing as an application request in Elastic's
+		// inventory while keeping the Kafka consumer kind and attributes.
+		attribute.String("type", "request"),
 		attribute.String("messaging.consumer.group.name", group),
 		attribute.String("messaging.kafka.consumer.group", group),
 		attribute.String("messaging.destination.partition.id", strconv.Itoa(partition)),
