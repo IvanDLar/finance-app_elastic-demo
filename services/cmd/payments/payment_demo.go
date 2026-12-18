@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"runtime/debug"
 	"time"
 
 	"github.com/example/finance-apm-demo/services/internal/paymentdemo"
@@ -63,7 +64,6 @@ func (a *app) handleCheckoutRehearsal(ctx context.Context, msg kafka.Message) bo
 	}
 	payment, err := a.mapRehearsalPayment(ctx, input, useFaultyMapping)
 	if err != nil {
-		a.recordCheckoutRehearsal(ctx, billingCountryMappingError)
 		return true
 	}
 	span.SetAttributes(attribute.String("coinleaf.payment.billing_country", payment.billingCountry))
@@ -101,20 +101,25 @@ func (a *app) mapRehearsalPayment(ctx context.Context, input rehearsalCheckoutRe
 		return rehearsalPayment{billingCountry: country, providerMode: input.Simulate}, nil
 	default:
 		err := errors.New("cannot map billing country to a supported two-letter payment country")
-		span.RecordError(err)
+		stack := string(debug.Stack())
+		span.RecordError(err, trace.WithAttributes(attribute.String("exception.stacktrace", stack)))
 		span.SetStatus(codes.Error, err.Error())
 		span.SetAttributes(attribute.String("error.type", billingCountryMappingError))
+		a.recordCheckoutRehearsal(ctx, billingCountryMappingError,
+			"exception.type", billingCountryMappingError,
+			"exception.message", err.Error(),
+			"exception.stacktrace", stack)
 		return rehearsalPayment{}, err
 	}
 }
 
-func (a *app) recordCheckoutRehearsal(ctx context.Context, reason string) {
+func (a *app) recordCheckoutRehearsal(ctx context.Context, reason string, details ...any) {
 	span := trace.SpanFromContext(ctx)
 	if reason != "" {
 		span.SetStatus(codes.Error, reason)
 		span.SetAttributes(attribute.String("error.type", reason))
-		a.tel.Log(ctx, slog.LevelError, "synthetic checkout failed",
-			"operation", "payments.checkout.rehearsal", "outcome", "failure", "reason", reason)
+		fields := []any{"operation", "payments.checkout.rehearsal", "outcome", "failure", "reason", reason}
+		a.tel.Log(ctx, slog.LevelError, "synthetic checkout failed", append(fields, details...)...)
 		return
 	}
 	span.SetStatus(codes.Ok, "")

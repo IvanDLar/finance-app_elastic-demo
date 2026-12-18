@@ -705,11 +705,16 @@ five-minute short lookback. Alert timing depends on the observed traffic
 and ingest delay. [Elastic SLO setup](https://www.elastic.co/docs/solutions/observability/incident-management/create-an-slo) · [Burn rate rules](https://www.elastic.co/docs/solutions/observability/incident-management/create-an-slo-burn-rate-rule)
 
 In APM, open **payments** and select the `payments.process` transaction to
-follow its failed transaction rate. Open a failed trace and follow it from
+follow its failed transaction rate. Select **Messaging** as the transaction
+type. The Service Inventory row prefers the HTTP request transaction type
+when present, so it can show 0% while Kafka processing is failing.
+Open a failed trace and follow it from
 `payments.enqueue` to `payments.process`. The Payments transaction shows
 `error.type: billing_country_mapping_error`. Its child
 `payments.map_request` span shows `US` as the input and `USA` as the mapped
-value. A healthy trace continues past mapping to Mock Stripe. In Discover,
+value and records an exception with its Go stack. The correlated Payments
+error log carries the same stack in `attributes.exception.stacktrace`.
+A healthy trace continues past mapping to Mock Stripe. In Discover,
 add `and attributes.reason: "billing_country_mapping_error"` to the Payments
 query to isolate the injected failures. Switch back to **Healthy traffic** and
 verify fresh successful completion records.

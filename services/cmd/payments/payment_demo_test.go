@@ -96,6 +96,20 @@ func TestCheckoutRehearsalStaysOutOfOrderProcessing(t *testing.T) {
 				mapping.Parent().SpanID() != span.SpanContext().SpanID() {
 				t.Fatalf("expected a failed mapping span directly under payments.process, got %q (%v)", mapping.Name(), mapping.Status())
 			}
+			foundStack := false
+			for _, event := range mapping.Events() {
+				if event.Name != "exception" {
+					continue
+				}
+				for _, attr := range event.Attributes {
+					if attr.Key == "exception.stacktrace" && strings.Contains(attr.Value.AsString(), "mapRehearsalPayment") {
+						foundStack = true
+					}
+				}
+			}
+			if !foundStack {
+				t.Fatal("mapping span exception is missing the mapper stack")
+			}
 			attrs := make(map[string]string)
 			for _, attr := range mapping.Attributes() {
 				attrs[string(attr.Key)] = attr.Value.AsString()
@@ -113,7 +127,9 @@ func TestCheckoutRehearsalStaysOutOfOrderProcessing(t *testing.T) {
 	for _, line := range strings.Split(string(logs), "\n") {
 		if strings.Contains(line, `"level":"ERROR"`) &&
 			strings.Contains(line, `"msg":"synthetic checkout failed"`) &&
-			strings.Contains(line, `"reason":"billing_country_mapping_error"`) {
+			strings.Contains(line, `"reason":"billing_country_mapping_error"`) &&
+			strings.Contains(line, `"exception.stacktrace":`) &&
+			strings.Contains(line, "mapRehearsalPayment") {
 			foundRejection = true
 			break
 		}
