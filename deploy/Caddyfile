@@ -1,13 +1,92 @@
-:80 {
-  handle /api/* {
-    reverse_proxy external-communications:8080
-  }
+{
+	# Browsers omit SNI for an IP literal. Only serve this deployment.
+	default_sni {$APP_HOST}
+}
 
-  handle /v1/traces* {
-    reverse_proxy otel-collector:4318
-  }
+https://{$APP_HOST} {
+	# Explicit ACME issuer prevents Caddy from using its private CA for an IP.
+	tls {
+		issuer acme https://acme-v02.api.letsencrypt.org/directory {
+			profile shortlived
+		}
+	}
 
-  handle {
-    reverse_proxy client-ui:3000
-  }
+	header {
+		Cache-Control "private, no-store"
+		Referrer-Policy same-origin
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+	}
+
+	@crossSite {
+		not method GET HEAD
+		not header Origin https://{$APP_HOST}
+	}
+	@start {
+		method GET
+		path /oauth2/start
+	}
+	@callback {
+		method GET
+		path /oauth2/callback
+	}
+	@logout {
+		method POST
+		path /logout
+	}
+	@data path /api /api/* /v1/traces
+	route {
+		respond @crossSite 403
+		# Never trust caller-provided identity or redirect hints.
+		request_header -Authorization
+		request_header -X-Auth-Request-*
+		request_header -X-Forwarded-*
+		request_header -X-Real-IP
+		handle @start {
+			rewrite * /oauth2/start?rd=/
+			reverse_proxy oauth2-proxy:4180
+		}
+		handle @callback {
+			reverse_proxy oauth2-proxy:4180
+		}
+		handle @logout {
+			rewrite * /oauth2/sign_out?rd={$COGNITO_LOGOUT_URL_ENCODED}
+			reverse_proxy oauth2-proxy:4180 {
+				method GET
+			}
+		}
+		handle /signed-out {
+			header Content-Type "text/html; charset=utf-8"
+			respond "<!doctype html><title>Coinleaf</title><p>Signed out of Coinleaf.</p><a href='/oauth2/start'>Sign in</a>"
+		}
+		# Gate every other request, including Next.js assets and telemetry.
+		# Only navigation redirects. API/OTLP callers need an actual 401.
+		handle @data {
+			forward_auth oauth2-proxy:4180 {
+				uri /oauth2/auth
+			}
+			handle /v1/traces {
+				reverse_proxy otel-collector:4318 {
+					header_up -Cookie
+				}
+			}
+			handle {
+				reverse_proxy external-communications:8080 {
+					header_up -Cookie
+				}
+			}
+		}
+		handle {
+			forward_auth oauth2-proxy:4180 {
+				uri /oauth2/auth
+				@anonymous status 401
+				handle_response @anonymous {
+					redir * /oauth2/start 302
+				}
+			}
+			reverse_proxy client-ui:3000 {
+				header_up -Cookie
+			}
+		}
+	}
 }
