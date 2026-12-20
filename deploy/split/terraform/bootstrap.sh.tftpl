@@ -1,0 +1,42 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+install -d -m 0700 /etc/coinleaf /opt/coinleaf
+printf '%s' '${config}' | base64 -d > /etc/coinleaf/config.json
+read_config() { python3 -c 'import json,sys; print(json.load(open("/etc/coinleaf/config.json"))[sys.argv[1]])' "$1"; }
+region=$(read_config region)
+bucket=$(python3 -c 'import json; print(json.load(open("/etc/coinleaf/config.json"))["release"]["bucket"])')
+key=$(python3 -c 'import json; print(json.load(open("/etc/coinleaf/config.json"))["release"]["key"])')
+version=$(python3 -c 'import json; print(json.load(open("/etc/coinleaf/config.json"))["release"]["version_id"])')
+digest=$(python3 -c 'import json; print(json.load(open("/etc/coinleaf/config.json"))["release"]["sha256"])')
+downloaded=false
+for attempt in $(seq 1 60); do
+  if aws s3api get-object --region "$region" --bucket "$bucket" --key "$key" --version-id "$version" /opt/coinleaf/release.tar.gz >/dev/null 2>&1; then
+    downloaded=true
+    break
+  fi
+  sleep 10
+done
+[ "$downloaded" = true ] || { echo "Release download failed" >&2; exit 1; }
+printf '%s  %s\n' "$digest" /opt/coinleaf/release.tar.gz | sha256sum -c -
+install -d -m 0700 /opt/coinleaf/release
+tar -xzf /opt/coinleaf/release.tar.gz -C /opt/coinleaf/release
+role=$(read_config role)
+if [ "$role" != app ] && [ "$role" != payments ]; then
+  bash /opt/coinleaf/release/mount-db.sh
+fi
+cat > /etc/systemd/system/coinleaf.service <<'UNIT'
+[Unit]
+Description=Coinleaf release
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/python3 /opt/coinleaf/release/start.py
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now coinleaf.service

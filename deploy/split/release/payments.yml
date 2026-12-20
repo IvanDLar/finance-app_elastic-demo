@@ -1,0 +1,42 @@
+name: coinleaf-payments
+services:
+  docker-metrics:
+    image: ${IMAGE_DOCKER_METRICS}
+    restart: unless-stopped
+    user: "0:0"
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./docker-metrics.yml:/etc/otelcol-contrib/config.yaml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+  payments:
+    image: ${IMAGE_PAYMENTS}
+    restart: unless-stopped
+    ports: ["8083:8083"]
+    environment:
+      PORT: "8083"
+      PAYMENTS_QUEUE_URL: ${PAYMENTS_QUEUE_URL}
+      PAYMENTS_DEMO_ENABLED: "true"
+      MOCK_PROVIDER_URL: http://mock-stripe:8084/mock-stripe
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_SERVICE_NAME: payments
+      LOG_PATH: /var/log/apps/payments/application.json
+    volumes: [payments-logs:/var/log/apps/payments]
+  mock-stripe:
+    image: ${IMAGE_MOCK_STRIPE}
+    restart: unless-stopped
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_SERVICE_NAME: mock-stripe
+      LOG_PATH: /var/log/apps/mock-stripe/application.json
+    volumes: [mock-stripe-logs:/var/log/apps/mock-stripe]
+  otel-collector:
+    image: ${IMAGE_COLLECTOR}
+    restart: unless-stopped
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./otel-collector.yml:/etc/otelcol-contrib/config.yaml:ro
+      - payments-logs:/var/log/apps/payments:ro
+      - mock-stripe-logs:/var/log/apps/mock-stripe:ro
+volumes:
+  payments-logs:
+  mock-stripe-logs:

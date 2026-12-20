@@ -1,0 +1,11 @@
+name: coinleaf-db
+services:
+  postgres:
+    image: ${IMAGE_POSTGRES}
+    restart: unless-stopped
+    ports: ["5432:5432"]
+    environment:
+      POSTGRES_USER: ${DB_NAME}
+      POSTGRES_DB: ${DB_NAME}
+    volumes:
+      - /var/lib/coinleaf/postgres:/var/lib/postgresql/data

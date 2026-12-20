@@ -1,0 +1,40 @@
+# Copy to a private staging.tfvars file. Replace every placeholder.
+region             = "us-east-1"
+name               = "coinleaf-split-staging"
+vpc_id             = "vpc-REPLACE"
+public_subnet_ids  = ["subnet-PUBLIC_A", "subnet-PUBLIC_B"]
+private_subnet_ids = ["subnet-PRIVATE_A", "subnet-PRIVATE_B"]
+fixed_hosts = {
+  payments    = { subnet_id = "subnet-PRIVATE_A", private_ip = "10.0.10.20" }
+  users       = { subnet_id = "subnet-PRIVATE_A", private_ip = "10.0.10.21" }
+  money       = { subnet_id = "subnet-PRIVATE_B", private_ip = "10.0.20.21" }
+  payments_db = { subnet_id = "subnet-PRIVATE_B", private_ip = "10.0.20.22" }
+}
+private_zone    = "split-staging.coinleaf.internal"
+app_host        = "staging.example.com"
+certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/REPLACE"
+ami_id          = "ami-REPLACE"
+ecr_registry    = "123456789012.dkr.ecr.us-east-1.amazonaws.com"
+secret_arns = {
+  app         = "arn:aws:secretsmanager:us-east-1:123456789012:secret:coinleaf/staging/app-REPLACE"
+  payments    = "arn:aws:secretsmanager:us-east-1:123456789012:secret:coinleaf/staging/payments-REPLACE"
+  users       = "arn:aws:secretsmanager:us-east-1:123456789012:secret:coinleaf/staging/users-db-REPLACE"
+  money       = "arn:aws:secretsmanager:us-east-1:123456789012:secret:coinleaf/staging/money-db-REPLACE"
+  payments_db = "arn:aws:secretsmanager:us-east-1:123456789012:secret:coinleaf/staging/payments-db-REPLACE"
+}
+# Pin each role's object version independently. Initially all may reference one archive.
+release = {
+  bucket = "REPLACE-versioned-artifacts", key = "coinleaf/app.tar.gz"
+  version_id = "REPLACE", sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+}
+payments_release = {
+  bucket = "REPLACE-versioned-artifacts", key = "coinleaf/payments.tar.gz"
+  version_id = "REPLACE", sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+}
+database_release = {
+  bucket = "REPLACE-versioned-artifacts", key = "coinleaf/database.tar.gz"
+  version_id = "REPLACE", sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+}
+start_payments = false
+start_app      = false
+# Image digests are supplied separately by build-publish-images.sh.

@@ -1,0 +1,98 @@
+name: coinleaf-app
+services:
+  docker-metrics:
+    image: ${IMAGE_DOCKER_METRICS}
+    restart: unless-stopped
+    user: "0:0"
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./docker-metrics.yml:/etc/otelcol-contrib/config.yaml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+  caddy:
+    image: ${IMAGE_CADDY}
+    restart: unless-stopped
+    ports: ["8080:8080"]
+    environment:
+      APP_HOST: ${APP_HOST}
+      COGNITO_LOGOUT_URL_ENCODED: ${COGNITO_LOGOUT_URL_ENCODED}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./auth:/srv/coinleaf-auth:ro
+  oauth2-proxy:
+    image: ${IMAGE_OAUTH2_PROXY}
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    command:
+      - --http-address=0.0.0.0:4180
+      - --provider=oidc
+      - --scope=openid email
+      - --set-xauthrequest=true
+      - --redirect-url=https://${APP_HOST}/oauth2/callback
+      - --whitelist-domain=${COGNITO_HOST}
+      - --email-domain=*
+      - --code-challenge-method=S256
+      - --insecure-oidc-skip-nonce=false
+      - --insecure-oidc-allow-unverified-email=false
+      - --skip-jwt-bearer-tokens=false
+      - --cookie-name=__Host-coinleaf
+      - --cookie-secure=true
+      - --cookie-httponly=true
+      - --cookie-samesite=lax
+      - --cookie-expire=30m
+      - --session-cookie-minimal=true
+      - --request-logging=false
+      - --reverse-proxy=true
+      - --upstream=static://404
+  client-ui:
+    image: ${IMAGE_CLIENT_UI}
+    restart: unless-stopped
+  external-communications:
+    image: ${IMAGE_EXTERNAL}
+    restart: unless-stopped
+    environment:
+      PORT: "8080"
+      USERS_URL: http://users:8081
+      MONEY_URL: http://money:8082
+      PAYMENTS_URL: http://payments.${PRIVATE_ZONE}:8083
+      PAYMENTS_QUEUE_URL: ${PAYMENTS_QUEUE_URL}
+      PAYMENTS_DEMO_REMOTE: "true"
+      CLIENT_ORIGIN: https://${APP_HOST}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_SERVICE_NAME: external-communications
+      LOG_PATH: /var/log/apps/external/application.json
+    volumes: [external-logs:/var/log/apps/external]
+  users:
+    image: ${IMAGE_USERS}
+    restart: unless-stopped
+    environment:
+      PORT: "8081"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_SERVICE_NAME: users
+      LOG_PATH: /var/log/apps/users/application.json
+    volumes: [users-logs:/var/log/apps/users]
+  money:
+    image: ${IMAGE_MONEY}
+    restart: unless-stopped
+    environment:
+      PORT: "8082"
+      ANALYTICS_INDEX: finance-transactions
+      ANALYTICS_SERVERLESS: "true"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_SERVICE_NAME: money
+      LOG_PATH: /var/log/apps/money/application.json
+    volumes: [money-logs:/var/log/apps/money]
+  otel-collector:
+    image: ${IMAGE_COLLECTOR}
+    restart: unless-stopped
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./otel-collector.yml:/etc/otelcol-contrib/config.yaml:ro
+      - external-logs:/var/log/apps/external:ro
+      - users-logs:/var/log/apps/users:ro
+      - money-logs:/var/log/apps/money:ro
+volumes:
+  external-logs:
+  users-logs:
+  money-logs:

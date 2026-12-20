@@ -1,0 +1,133 @@
+http://:8080 {
+
+	header {
+		Cache-Control "private, no-store"
+		Referrer-Policy same-origin
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+	}
+
+	@invalidHost not host {$APP_HOST}
+	@crossSite {
+		not method GET HEAD
+		not header Origin https://{$APP_HOST}
+	}
+	@publicAuth {
+		method GET HEAD
+		path /sign-in /signed-out /auth-assets/auth.css /auth-assets/coinleaf-logo.png
+	}
+	@start {
+		method GET
+		path /oauth2/start
+	}
+	@callback {
+		method GET
+		path /oauth2/callback
+	}
+	@logout {
+		method POST
+		path /logout
+	}
+	@api path /api /api/*
+	@traces path /v1/traces
+	route {
+		handle /lb-health {
+			reverse_proxy external-communications:8080 {
+				rewrite /ready-local
+				@externalReady status 200
+				handle_response @externalReady {
+					reverse_proxy client-ui:3000 {
+						rewrite /
+						@uiReady status 2xx
+						handle_response @uiReady {
+							respond 200
+						}
+						handle_response {
+							respond 503
+						}
+					}
+				}
+				handle_response {
+					respond 503
+				}
+			}
+		}
+		respond @invalidHost 421
+		respond @crossSite 403
+		# Never trust caller-provided identity or redirect hints.
+		request_header -Authorization
+		request_header -X-Auth-Request-*
+		request_header -X-Forwarded-*
+		request_header -X-Real-IP
+		handle @start {
+			rewrite * /oauth2/start?rd=/
+			reverse_proxy oauth2-proxy:4180 {
+				header_up X-Forwarded-Proto https
+				header_up X-Forwarded-Host {$APP_HOST}
+			}
+		}
+		handle @callback {
+			reverse_proxy oauth2-proxy:4180 {
+				header_up X-Forwarded-Proto https
+				header_up X-Forwarded-Host {$APP_HOST}
+			}
+		}
+		handle @logout {
+			rewrite * /oauth2/sign_out?rd={$COGNITO_LOGOUT_URL_ENCODED}
+			reverse_proxy oauth2-proxy:4180 {
+				method GET
+			}
+		}
+		handle @publicAuth {
+			header Content-Security-Policy "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+			root * /srv/coinleaf-auth
+			route {
+				rewrite /sign-in /sign-in.html
+				rewrite /signed-out /signed-out.html
+				uri strip_prefix /auth-assets
+				file_server
+			}
+		}
+		# Gate every other request, including Next.js assets and telemetry.
+		# Only navigation redirects. API/OTLP callers need an actual 401.
+		handle @api {
+			forward_auth oauth2-proxy:4180 {
+				header_up X-Forwarded-Proto https
+				header_up X-Forwarded-Host {$APP_HOST}
+				uri /oauth2/auth
+				copy_headers X-Auth-Request-User X-Auth-Request-Email
+			}
+			reverse_proxy external-communications:8080 {
+				header_up X-Forwarded-Proto https
+				header_up X-Forwarded-Host {$APP_HOST}
+				header_up -Cookie
+			}
+		}
+		handle @traces {
+			forward_auth oauth2-proxy:4180 {
+				header_up X-Forwarded-Proto https
+				header_up X-Forwarded-Host {$APP_HOST}
+				uri /oauth2/auth
+			}
+			reverse_proxy otel-collector:4318 {
+				header_up -Cookie
+			}
+		}
+		handle {
+			forward_auth oauth2-proxy:4180 {
+				header_up X-Forwarded-Proto https
+				header_up X-Forwarded-Host {$APP_HOST}
+				uri /oauth2/auth
+				@anonymous status 401
+				handle_response @anonymous {
+					redir * /sign-in 302
+				}
+			}
+			reverse_proxy client-ui:3000 {
+				header_up X-Forwarded-Proto https
+				header_up X-Forwarded-Host {$APP_HOST}
+				header_up -Cookie
+			}
+		}
+	}
+}
