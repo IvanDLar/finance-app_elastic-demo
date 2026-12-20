@@ -30,6 +30,7 @@ type checkoutRequest struct {
 	Items          []storeItem `json:"items"`
 	IdempotencyKey string      `json:"idempotency_key"`
 	Simulate       string      `json:"simulate,omitempty"`
+	BillingCountry string      `json:"billing_country,omitempty"`
 }
 type cancelRequest struct {
 	UserID string `json:"user_id"`
@@ -72,18 +73,27 @@ func (a *application) storeCheckout(w http.ResponseWriter, r *http.Request) {
 	}
 	// Canonical UUID bytes ensure alternate spellings of the same user route to the same partition.
 	input.UserID = userID.String()
-	exists, err := a.storeUserExists(r, input.UserID)
-	if err != nil {
-		httpx.Error(w, 502, "users service unavailable")
-		return
-	}
-	if !exists {
-		httpx.Error(w, 400, "invalid user")
-		return
+	var rehearsal string
+	if input.UserID == paymentdemo.UserID {
+		if _, authenticated := requestAccount(r); !a.demoRemote || !authenticated {
+			httpx.Error(w, http.StatusForbidden, "profile access denied")
+			return
+		}
+		rehearsal = paymentdemo.BrowserCheckout
+	} else {
+		exists, err := a.storeUserExists(r, input.UserID)
+		if err != nil {
+			httpx.Error(w, 502, "users service unavailable")
+			return
+		}
+		if !exists {
+			httpx.Error(w, 400, "invalid user")
+			return
+		}
 	}
 	b, _ := json.Marshal(input)
 	fingerprint := sha256.Sum256(b)
-	if err := a.publishPayment(r.Context(), input.UserID, b, ""); err != nil {
+	if err := a.publishPayment(r.Context(), input.UserID, b, rehearsal); err != nil {
 		httpx.Error(w, http.StatusServiceUnavailable, "payment queue unavailable; retry with the same idempotency key")
 		return
 	}

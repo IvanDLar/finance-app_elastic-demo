@@ -22,7 +22,6 @@ import (
 	"github.com/example/finance-apm-demo/services/internal/telemetry"
 	"github.com/google/uuid"
 	_ "github.com/lib/pq"
-	"github.com/segmentio/kafka-go"
 )
 
 type product struct {
@@ -73,7 +72,8 @@ type app struct {
 	client      *http.Client
 	providerURL string
 	queue       *paymentqueue.Queue
-	producer    *kafka.Writer
+
+	demo *paymentdemo.Simulation
 }
 
 func env(key, fallback string) string {
@@ -119,10 +119,6 @@ func main() {
 			panic("payment FIFO queue initialization failed")
 		}
 	}
-	if os.Getenv("PAYMENTS_DEMO_ENABLED") == "true" && a.queue == nil {
-		a.producer = &kafka.Writer{Addr: kafka.TCP(env("KAFKA_BROKER", "kafka:9092")), Topic: env("PAYMENTS_TOPIC", "payment-requests"), Balancer: &kafka.Hash{}, RequiredAcks: kafka.RequireAll}
-		defer a.producer.Close()
-	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", tel.HTTP("GET /healthz", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if db.PingContext(r.Context()) != nil {
@@ -138,11 +134,8 @@ func main() {
 	mux.Handle("GET /v1/store/premium", a.safeHTTP("GET /v1/store/premium", http.HandlerFunc(a.getPremium)))
 	mux.Handle("POST /v1/store/premium/cancel", a.safeHTTP("POST /v1/store/premium/cancel", http.HandlerFunc(a.cancel)))
 	if os.Getenv("PAYMENTS_DEMO_ENABLED") == "true" {
-		demo := &paymentdemo.Simulation{}
-		registerDemoRoutes(mux, tel, demo)
-		done := make(chan struct{})
-		go func() { defer close(done); runSimulation(demo, ctx, a) }()
-		defer func() { <-done }()
+		a.demo = &paymentdemo.Simulation{}
+		registerDemoRoutes(mux, tel, a.demo)
 	}
 	server := &http.Server{Addr: ":" + port, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go a.renewLoop(ctx)

@@ -27,9 +27,10 @@ type Simulation struct {
 }
 
 type SimulationStatus struct {
-	Mode       string     `json:"mode"`
-	EndsAt     *time.Time `json:"ends_at,omitempty"`
-	FailureBPS int        `json:"failure_bps"`
+	Mode            string     `json:"mode"`
+	EndsAt          *time.Time `json:"ends_at,omitempty"`
+	FailureBPS      int        `json:"failure_bps"`
+	BrowserCheckout bool       `json:"browser_checkout,omitempty"`
 }
 
 func (s *Simulation) Status(now time.Time) SimulationStatus {
@@ -68,6 +69,14 @@ func (s *Simulation) statusLocked(now time.Time) SimulationStatus {
 }
 
 func (s *Simulation) ChangeMode(w http.ResponseWriter, r *http.Request) {
+	s.changeMode(w, r, false)
+}
+
+func (s *Simulation) ChangeBrowserMode(w http.ResponseWriter, r *http.Request) {
+	s.changeMode(w, r, true)
+}
+
+func (s *Simulation) changeMode(w http.ResponseWriter, r *http.Request, browser bool) {
 	var input struct {
 		Mode string `json:"mode"`
 	}
@@ -93,6 +102,7 @@ func (s *Simulation) ChangeMode(w http.ResponseWriter, r *http.Request) {
 		status = s.statusLocked(now)
 	}
 	s.mu.Unlock()
+	status.BrowserCheckout = browser
 	httpx.JSON(w, http.StatusOK, status)
 }
 

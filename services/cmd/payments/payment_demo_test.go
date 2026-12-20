@@ -119,6 +119,35 @@ func TestCheckoutRehearsalStaysOutOfOrderProcessing(t *testing.T) {
 			}
 		}
 	}
+	// Browser checkouts use the current server-side ramp ahead of the provider.
+	app.demo = paymentdemo.NewSimulationAt(paymentdemo.SevereDegradation, time.Now().Add(-paymentdemo.Stage))
+	msg.Headers = []kafka.Header{{Key: paymentdemo.Header, Value: []byte(paymentdemo.BrowserCheckout)}}
+	msg.Value = []byte(fmt.Sprintf(`{"user_id":%q,"idempotency_key":%q,"items":[{"product_id":"theme-pack","quantity":1}],"billing_country":"US"}`,
+		paymentdemo.UserID, uuid.NewString()))
+	before := charges.Load()
+	var failures int
+	for i := 0; i < 5; i++ {
+		ctx, span := tracer.Start(context.Background(), "payments.process")
+		if !app.handleCheckoutRehearsal(ctx, msg) {
+			t.Fatal("browser demo reached normal order processing")
+		}
+		span.End()
+		ended := recorder.Ended()
+		if ended[len(ended)-1].Status().Code == codes.Error {
+			failures++
+		}
+	}
+	if failures != 2 || charges.Load()-before != 3 {
+		t.Fatalf("at peak ramp got %d failures and %d provider calls", failures, charges.Load()-before)
+	}
+	app.demo = &paymentdemo.Simulation{}
+	before = charges.Load()
+	ctx, span := tracer.Start(context.Background(), "payments.process")
+	if !app.handleCheckoutRehearsal(ctx, msg) || charges.Load() != before {
+		t.Fatal("a queued browser demo was processed after stopping traffic")
+	}
+	span.End()
+
 	logs, err := os.ReadFile(logPath)
 	if err != nil {
 		t.Fatal(err)
@@ -126,7 +155,7 @@ func TestCheckoutRehearsalStaysOutOfOrderProcessing(t *testing.T) {
 	var foundRejection bool
 	for _, line := range strings.Split(string(logs), "\n") {
 		if strings.Contains(line, `"level":"ERROR"`) &&
-			strings.Contains(line, `"msg":"synthetic checkout failed"`) &&
+			strings.Contains(line, `"msg":"checkout processing failed"`) &&
 			strings.Contains(line, `"reason":"billing_country_mapping_error"`) &&
 			strings.Contains(line, `"exception.stacktrace":`) &&
 			strings.Contains(line, "mapRehearsalPayment") {

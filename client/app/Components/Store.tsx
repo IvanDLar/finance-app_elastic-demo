@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { apiFetch, tracedFetch } from '../telemetry';
+import { runCheckoutTraffic } from '../checkoutTraffic';
 
 type Product = { id: string; name: string; description: string; price_cents: number; currency: string; kind: string };
 type Premium = { active: boolean; expires_at?: string | null; next_billing_at?: string | null; cancelled: boolean; daily_price_cents: number; currency: string };
@@ -9,12 +10,26 @@ type Order = { id: string; status: string; currency: string; total_cents: number
 const money = (cents: number, currency = 'USD') => new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(cents / 100);
 
 type CheckoutRehearsalMode = 'stopped' | 'healthy' | 'degrading' | 'severe_degradation';
-type CheckoutRehearsalStatus = { mode: CheckoutRehearsalMode; ends_at?: string; failure_bps: number };
+type CheckoutRehearsalStatus = { mode: CheckoutRehearsalMode; ends_at?: string; failure_bps: number; browser_checkout?: boolean };
 
 function CheckoutRehearsal() {
   const [status, setStatus] = useState<CheckoutRehearsalStatus | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [startedHere, setStartedHere] = useState(false);
+  const trafficEndsAt = status?.browser_checkout && status.mode !== 'stopped' ? status.ends_at : undefined;
+
+  useEffect(() => {
+    if (!trafficEndsAt || saving) return;
+    const controller = new AbortController();
+    const run = () => runCheckoutTraffic(controller.signal, Date.parse(trafficEndsAt));
+    if (navigator.locks) {
+      void navigator.locks.request('coinleaf-checkout-traffic', { signal: controller.signal }, run).catch(() => {});
+    } else if (startedHere) {
+      void run();
+    }
+    return () => controller.abort();
+  }, [saving, startedHere, trafficEndsAt]);
 
   useEffect(() => {
     if (saving) return;
@@ -49,6 +64,7 @@ function CheckoutRehearsal() {
       setStatus(await apiFetch('/store/checkout/demo', {
         method: 'POST', body: JSON.stringify({ mode }),
       }, 'checkout.rehearsal.change'));
+      setStartedHere(mode !== 'stopped');
     } catch {
       setError('Could not change the checkout rehearsal mode. Check the current mode before retrying.');
     } finally {
@@ -59,7 +75,7 @@ function CheckoutRehearsal() {
   if (!status) return null;
   return <section className="store-notice" aria-labelledby="checkout-rehearsal-heading">
     <strong id="checkout-rehearsal-heading">Checkout availability demo</strong>
-    <label htmlFor="checkout-rehearsal-mode">Synthetic checkout traffic</label>
+    <label htmlFor="checkout-rehearsal-mode">Checkout traffic</label>
     <select id="checkout-rehearsal-mode" value={status.mode} disabled={saving}
       onChange={event => void changeMode(event.target.value as CheckoutRehearsalMode)}>
       <option value="stopped">Stopped</option>
@@ -67,8 +83,9 @@ function CheckoutRehearsal() {
       <option value="degrading">Gradual degradation</option>
       <option value="severe_degradation">Severe degradation (up to 40%)</option>
     </select>
-    <span role="status">{status.mode === 'stopped' ? 'No synthetic checkouts running.' :
-      `Target simulated failures ${(status.failure_bps / 100).toFixed(2)}%. Stops at ${new Date(status.ends_at!).toLocaleTimeString()}.`}</span>
+    <span role="status">{status.mode === 'stopped' ? 'No checkout traffic running.' :
+      `Target failure rate ${(status.failure_bps / 100).toFixed(2)}%. Stops at ${new Date(status.ends_at!).toLocaleTimeString()}.`}</span>
+    {trafficEndsAt && <span>Keep a Store tab open to send checkout traffic.</span>}
     {error && <span role="alert">{error}</span>}
   </section>;
 }

@@ -55,6 +55,16 @@ func (a *app) handleCheckoutRehearsal(ctx context.Context, msg kafka.Message) bo
 	}
 	var useFaultyMapping bool
 	switch mode {
+	case paymentdemo.BrowserCheckout:
+		if a.demo == nil {
+			a.recordCheckoutRehearsal(ctx, "invalid_rehearsal_message")
+			return true
+		}
+		running, fail := a.demo.NextCheckout(time.Now())
+		if !running {
+			return true
+		}
+		useFaultyMapping = fail
 	case paymentdemo.Healthy:
 	case paymentdemo.MappingRegression, paymentdemo.LegacyRejection, paymentdemo.LegacyProviderFailure, paymentdemo.LegacyTimeout:
 		useFaultyMapping = true
@@ -119,10 +129,10 @@ func (a *app) recordCheckoutRehearsal(ctx context.Context, reason string, detail
 		span.SetStatus(codes.Error, reason)
 		span.SetAttributes(attribute.String("error.type", reason))
 		fields := []any{"operation", "payments.checkout.rehearsal", "outcome", "failure", "reason", reason}
-		a.tel.Log(ctx, slog.LevelError, "synthetic checkout failed", append(fields, details...)...)
+		a.tel.Log(ctx, slog.LevelError, "checkout processing failed", append(fields, details...)...)
 		return
 	}
 	span.SetStatus(codes.Ok, "")
-	a.tel.Log(ctx, slog.LevelInfo, "synthetic checkout completed",
+	a.tel.Log(ctx, slog.LevelInfo, "checkout completed",
 		"operation", "payments.checkout.rehearsal", "outcome", "success")
 }

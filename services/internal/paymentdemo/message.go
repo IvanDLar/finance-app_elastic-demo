@@ -3,6 +3,7 @@ package paymentdemo
 
 const (
 	Header            = "coinleaf-checkout-rehearsal"
+	BrowserCheckout   = "browser_checkout"
 	UserID            = "00000000-0000-0000-0000-00000000de00"
 	Healthy           = "healthy"
 	MappingRegression = "billing_country_mapping_regression"

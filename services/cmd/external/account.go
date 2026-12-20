@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/example/finance-apm-demo/services/internal/httpx"
+	"github.com/example/finance-apm-demo/services/internal/paymentdemo"
 	"github.com/google/uuid"
 )
 
@@ -129,7 +130,9 @@ func (a *application) accountAccessMiddleware(next http.Handler) http.Handler {
 							return
 						}
 						parsed, err := uuid.Parse(id)
-						if err != nil || parsed.String() != access.actor {
+						demoCheckout := a.demoRemote && r.Method == http.MethodPost &&
+							r.URL.Path == "/api/store/checkout" && parsed.String() == paymentdemo.UserID
+						if err != nil || (!demoCheckout && parsed.String() != access.actor) {
 							httpx.Error(w, http.StatusForbidden, "profile access denied")
 							return
 						}
