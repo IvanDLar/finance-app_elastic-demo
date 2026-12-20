@@ -200,3 +200,9 @@ variable "elastic_agent_environment" {
     error_message = "Use letters, digits, underscores or hyphens for the environment."
   }
 }
+
+variable "elastic_agent_fixed_ssm" {
+  description = "Manage EDOT on fixed Payments and database hosts through a dedicated SSM association."
+  type        = bool
+  default     = false
+}

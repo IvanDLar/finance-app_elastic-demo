@@ -27,28 +27,43 @@ at runtime. Terraform, SSM documents and user data contain only the ARN.
   change through the existing ASG instance refresh when Terraform applies the
   new launch template. Fixed hosts retain their user data. This mode keeps the
   secret access policies for all five roles so previously installed agents
-  continue working. It does not install EDOT on new fixed hosts.
-* `disabled` removes the Terraform-managed association and secret policies.
+  continue working. By itself it does not install EDOT on new fixed hosts.
+* `elastic_agent_fixed_ssm = true` adds a separate State Manager association
+  for the fixed Payments and database hosts. It can run alongside
+  `app_bootstrap` and cannot be combined with project-wide `ssm`. It targets
+  `tag:Name` values `${var.name}-payments`, `${var.name}-payments_db`,
+  `${var.name}-users` and `${var.name}-money`. The command rejects the app
+  role and any unknown role before installing. It reconciles every 30 minutes,
+  one host at a time, and stops on errors.
+* `disabled` with `elastic_agent_fixed_ssm = false` removes the Terraform-managed association and secret policies.
   First roll back installed agents using the installer on each host so they
   do not lose secret access while running.
 
 For example, set these inputs in the appropriate environment configuration.
 
 ```hcl
-elastic_agent_deployment = "ssm"
+elastic_agent_deployment = "app_bootstrap"
+elastic_agent_fixed_ssm = true
 elastic_agent_secret_arn = "arn:aws:secretsmanager:REGION:ACCOUNT:secret:PATH-SUFFIX"
 # Set only when the secret uses a customer-managed KMS key.
 elastic_agent_kms_key_arn = null
-elastic_agent_docker_handoff = false
+elastic_agent_docker_handoff = true
 ```
 
 Verify host telemetry and Docker metrics in Elastic before setting
 `elastic_agent_docker_handoff = true`. This switches app and Payments Docker
 collection from the legacy sender after the installer verifies EDOT health.
-Do not change this flag back after handoff. Use the installer's explicit
-`--rollback` operation on each affected host, then disable or change the
-association so it cannot immediately reinstall the agent. Review the
+Do not change this flag back after handoff. Disable or change the association
+before using the installer's explicit `--rollback` operation on affected app
+or Payments hosts, so it cannot immediately reinstall the agent. Review the
 installer's rollback behavior before running it.
+
+The fixed-host association has a separate lifecycle from app bootstrap.
+Setting `elastic_agent_fixed_ssm = false` removes its document and association
+and stops reconciliation on fixed hosts. It leaves installed services in
+place. With `app_bootstrap` still enabled, the scoped secret policies remain
+on all five roles. Replacements with the same fixed-host names receive the
+installer while the association is enabled.
 
 ## Permissions and rollout
 
@@ -61,7 +76,7 @@ allow these actions as well. The runtime SSM agent requires its normal
 `AmazonSSMManagedInstanceCore` permissions, including
 `ssm:ListAssociations` and `ssm:ListInstanceAssociations`.
 
-For `ssm`, the deployment principal additionally needs
+For either SSM mode, the deployment principal additionally needs
 `ssm:CreateDocument`, `ssm:UpdateDocument`, `ssm:UpdateDocumentDefaultVersion`,
 `ssm:DescribeDocument`, `ssm:GetDocument`, `ssm:DeleteDocument`,
 `ssm:CreateAssociation`, `ssm:UpdateAssociation`, `ssm:DescribeAssociation`,
@@ -74,6 +89,17 @@ both the document and association resource types. List APIs such as
 `ssm:ListAssociations` require separate account-level read permission if
 needed by operators or tooling. Check explicit denies and permissions
 boundaries. See the [AWS authorization reference](https://docs.aws.amazon.com/service-authorization/latest/reference/list_ssm.html).
+
+Fixed-host mode creates the document and association with
+`Project = var.name` and `Purpose = elastic-agent-fixed` tags in the create
+requests. For production, the document is named
+`coinleaf-split-production-elastic-agent` and the target names are
+`coinleaf-split-production-payments`, `coinleaf-split-production-payments_db`,
+`coinleaf-split-production-users` and `coinleaf-split-production-money`.
+Scope document permissions to that document and association permissions to
+the tagged association. Create permissions must allow the requested
+`Project=coinleaf-split-production` and `Purpose=elastic-agent-fixed` tags.
+The existing runtime roles still require access to the dedicated secret.
 
 Review the plan for fixed-instance replacement or unexpected launch-template
 changes. Confirm association execution and host service health, then check
