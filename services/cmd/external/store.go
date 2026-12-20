@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type storeItem struct {
@@ -90,7 +91,12 @@ func (a *application) storeCheckout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *application) publishPayment(ctx context.Context, userID string, body []byte, rehearsal string) error {
-	ctx, span := a.tel.StartKafkaProducerSpan(ctx, a.producer.Topic, a.producer.Addr.String())
+	var span trace.Span
+	if a.queue != nil {
+		ctx, span = a.tel.StartSQSProducerSpan(ctx, a.queue.Name())
+	} else {
+		ctx, span = a.tel.StartKafkaProducerSpan(ctx, a.producer.Topic, a.producer.Addr.String())
+	}
 	defer span.End()
 	carrier := propagation.MapCarrier{}
 	otel.GetTextMapPropagator().Inject(ctx, carrier)
@@ -106,7 +112,13 @@ func (a *application) publishPayment(ctx context.Context, userID string, body []
 	}
 	publishCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	err := a.producer.WriteMessages(publishCtx, paymentMessage(userID, body, headers))
+	msg := paymentMessage(userID, body, headers)
+	var err error
+	if a.queue != nil {
+		err = a.queue.Send(publishCtx, msg)
+	} else {
+		err = a.producer.WriteMessages(publishCtx, msg)
+	}
 	if err != nil {
 		span.SetStatus(codes.Error, "payment queue unavailable")
 		a.tel.Log(ctx, 8, "payment queue unavailable")

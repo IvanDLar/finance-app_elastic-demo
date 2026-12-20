@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/example/finance-apm-demo/services/internal/httpx"
+	"github.com/example/finance-apm-demo/services/internal/paymentdemo"
+	"github.com/example/finance-apm-demo/services/internal/paymentqueue"
 	"github.com/example/finance-apm-demo/services/internal/telemetry"
 	"github.com/segmentio/kafka-go"
 )
@@ -36,6 +38,8 @@ type application struct {
 	moneyURL    string
 	paymentsURL string
 	producer    *kafka.Writer
+	queue       *paymentqueue.Queue
+	demoRemote  bool
 	client      *http.Client
 	tel         *telemetry.Service
 }
@@ -56,9 +60,23 @@ func main() {
 		client:      tel.Client(),
 		tel:         tel,
 	}
-	defer app.producer.Close()
+	if queueURL := os.Getenv("PAYMENTS_QUEUE_URL"); queueURL != "" {
+		queue, err := paymentqueue.New(ctx, queueURL)
+		if err != nil {
+			panic(fmt.Errorf("initialize payment FIFO queue: %w", err))
+		}
+		app.queue = queue
+		app.producer = nil
+	} else {
+		defer app.producer.Close()
+	}
+	app.demoRemote = os.Getenv("PAYMENTS_DEMO_REMOTE") == "true"
+	if app.demoRemote && !app.accountProfilesEnabled() {
+		panic("remote payment demo requires authenticated accounts")
+	}
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /ready-local", readyLocal)
 	mux.Handle("GET /healthz", tel.HTTP("GET /healthz", http.HandlerFunc(app.health)))
 	mux.Handle("GET /api/users", tel.HTTP("GET /api/users", http.HandlerFunc(app.listUsers)))
 	app.registerSharedRoutes(mux)
@@ -75,16 +93,19 @@ func main() {
 	mux.Handle("GET /api/store/premium", app.safeStoreQuery("GET /api/store/premium", "/v1/store/premium"))
 	mux.Handle("GET /api/store/checkout/status", app.safeStoreQuery("GET /api/store/checkout/status", "/v1/store/checkout/status"))
 
-	if app.accountProfilesEnabled() {
-		demo := &simulation{}
+	if app.demoRemote {
+		mux.HandleFunc("GET /api/store/checkout/demo", app.remoteDemo)
+		mux.HandleFunc("POST /api/store/checkout/demo", app.remoteDemo)
+	} else if app.accountProfilesEnabled() {
+		demo := &paymentdemo.Simulation{}
 		mux.HandleFunc("GET /api/store/checkout/demo", func(w http.ResponseWriter, r *http.Request) {
-			httpx.JSON(w, http.StatusOK, demo.status(time.Now()))
+			httpx.JSON(w, http.StatusOK, demo.Status(time.Now()))
 		})
-		mux.HandleFunc("POST /api/store/checkout/demo", demo.changeMode)
+		mux.HandleFunc("POST /api/store/checkout/demo", demo.ChangeMode)
 		demoDone := make(chan struct{})
 		go func() {
 			defer close(demoDone)
-			demo.run(ctx, app)
+			runSimulation(demo, ctx, app)
 		}()
 		defer func() { <-demoDone }()
 	}
@@ -101,6 +122,11 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = server.Shutdown(shutdownCtx)
+}
+
+// readyLocal reports that this gateway process is accepting requests.
+func readyLocal(w http.ResponseWriter, r *http.Request) {
+	httpx.JSON(w, http.StatusOK, map[string]string{"status": "ready"})
 }
 
 func (a *application) health(w http.ResponseWriter, r *http.Request) {

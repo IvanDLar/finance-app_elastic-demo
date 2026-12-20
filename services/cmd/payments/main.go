@@ -17,9 +17,12 @@ import (
 	"time"
 
 	"github.com/example/finance-apm-demo/services/internal/httpx"
+	"github.com/example/finance-apm-demo/services/internal/paymentdemo"
+	"github.com/example/finance-apm-demo/services/internal/paymentqueue"
 	"github.com/example/finance-apm-demo/services/internal/telemetry"
 	"github.com/google/uuid"
 	_ "github.com/lib/pq"
+	"github.com/segmentio/kafka-go"
 )
 
 type product struct {
@@ -69,6 +72,8 @@ type app struct {
 	tel         *telemetry.Service
 	client      *http.Client
 	providerURL string
+	queue       *paymentqueue.Queue
+	producer    *kafka.Writer
 }
 
 func env(key, fallback string) string {
@@ -108,6 +113,16 @@ func main() {
 	if _, err := db.ExecContext(ctx, `ALTER TABLE checkout_results ADD COLUMN IF NOT EXISTS fingerprint TEXT NOT NULL DEFAULT ''`); err != nil {
 		panic("checkout results migration failed")
 	}
+	if queueURL := os.Getenv("PAYMENTS_QUEUE_URL"); queueURL != "" {
+		a.queue, err = paymentqueue.New(ctx, queueURL)
+		if err != nil {
+			panic("payment FIFO queue initialization failed")
+		}
+	}
+	if os.Getenv("PAYMENTS_DEMO_ENABLED") == "true" && a.queue == nil {
+		a.producer = &kafka.Writer{Addr: kafka.TCP(env("KAFKA_BROKER", "kafka:9092")), Topic: env("PAYMENTS_TOPIC", "payment-requests"), Balancer: &kafka.Hash{}, RequiredAcks: kafka.RequireAll}
+		defer a.producer.Close()
+	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", tel.HTTP("GET /healthz", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if db.PingContext(r.Context()) != nil {
@@ -122,9 +137,23 @@ func main() {
 	mux.Handle("GET /v1/store/orders", a.safeHTTP("GET /v1/store/orders", http.HandlerFunc(a.orders)))
 	mux.Handle("GET /v1/store/premium", a.safeHTTP("GET /v1/store/premium", http.HandlerFunc(a.getPremium)))
 	mux.Handle("POST /v1/store/premium/cancel", a.safeHTTP("POST /v1/store/premium/cancel", http.HandlerFunc(a.cancel)))
+	if os.Getenv("PAYMENTS_DEMO_ENABLED") == "true" {
+		demo := &paymentdemo.Simulation{}
+		mux.HandleFunc("GET /v1/store/checkout/demo", func(w http.ResponseWriter, r *http.Request) {
+			httpx.JSON(w, http.StatusOK, demo.Status(time.Now()))
+		})
+		mux.HandleFunc("POST /v1/store/checkout/demo", demo.ChangeMode)
+		done := make(chan struct{})
+		go func() { defer close(done); runSimulation(demo, ctx, a) }()
+		defer func() { <-done }()
+	}
 	server := &http.Server{Addr: ":" + port, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go a.renewLoop(ctx)
-	go a.consumePayments(ctx, env("KAFKA_BROKER", "kafka:9092"), env("PAYMENTS_TOPIC", "payment-requests"))
+	if a.queue != nil {
+		go a.consumeSQS(ctx)
+	} else {
+		go a.consumePayments(ctx, env("KAFKA_BROKER", "kafka:9092"), env("PAYMENTS_TOPIC", "payment-requests"))
+	}
 	go func() {
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			tel.Log(ctx, slog.LevelError, "payments server stopped")
