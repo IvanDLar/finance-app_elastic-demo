@@ -1,0 +1,19 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "MountBackupVaultStorage",
+      "Effect": "Allow",
+      "Action": "backup-storage:MountCapsule",
+      "Resource": "*",
+      "Condition": {"StringEquals": {"aws:RequestedRegion": "us-east-1"}}
+    },
+    {
+      "Sid": "UseRegionalAWSManagedBackupKey",
+      "Effect": "Allow",
+      "Action": ["kms:CreateGrant", "kms:DescribeKey", "kms:RetireGrant", "kms:Decrypt", "kms:GenerateDataKey"],
+      "Resource": "arn:aws:kms:us-east-1:122114398812:key/*",
+      "Condition": {"ForAnyValue:StringEquals": {"kms:ResourceAliases": "alias/aws/backup"}}
+    }
+  ]
+}

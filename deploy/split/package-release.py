@@ -43,6 +43,7 @@ def main():
             collector = collector[:start] + section + collector[end:]
         collector = collector.replace("  debug:\n    verbosity: basic\n", "").replace(", debug]", "]")
         (root / "otel-collector.yml").write_text(collector)
+        (root / "otel-collector.yml").chmod(0o644)
         metrics = (REPO / "observability/docker-metrics.yml").read_text()
         metrics = metrics.replace("  resource_detection:\n", "  resource_detection:\n    override: false\n")
         (root / "docker-metrics.yml").write_text(metrics)

@@ -49,6 +49,12 @@ regional infrastructure creation capabilities and account-level CloudFront
 and Route 53 API access. Use a separate staging AWS account if you need hard
 isolation from production at the account boundary.
 
+Attach [backup-vault-access.json](backup-vault-access.json) as an inline
+policy on the deploy role when it creates the staging backup vault.
+AWS requires Backup Storage and KMS access even with its managed Backup key.
+An administrator can also create the staging vault and import it into the
+workload Terraform state before the apply.
+
 ## Configure the local profile
 
 ```bash
