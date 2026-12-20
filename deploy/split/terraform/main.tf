@@ -290,20 +290,17 @@ resource "aws_launch_template" "app" {
       volume_size = 20
     }
   }
-  user_data = base64encode(templatefile("${path.module}/bootstrap.sh.tftpl", {
-    config = base64encode(jsonencode(merge(local.config, {
-      role       = "app"
-      enabled    = var.start_app
-      secret_arn = var.secret_arns["app"]
-      release    = local.releases["app"]
-      images     = { for key in local.role_images["app"] : key => local.images[key] }
-      volume_id  = ""
-    })))
-  }))
+  user_data = base64encode(local.app_user_data)
+  lifecycle {
+    precondition {
+      condition     = length(local.app_user_data) <= 16384
+      error_message = "App bootstrap exceeds the EC2 16 KiB user-data limit."
+    }
+  }
 }
 resource "aws_autoscaling_group" "app" {
   name_prefix               = "${var.name}-app-"
-  depends_on                = [aws_iam_role_policy.runtime, aws_iam_role_policy_attachment.ssm, aws_route53_record.fixed]
+  depends_on                = [aws_iam_role_policy.runtime, aws_iam_role_policy.elastic_agent, aws_iam_role_policy_attachment.ssm, aws_route53_record.fixed]
   min_size                  = 2
   desired_capacity          = 2
   max_size                  = 4
@@ -318,7 +315,8 @@ resource "aws_autoscaling_group" "app" {
   instance_refresh {
     strategy = "Rolling"
     preferences {
-      min_healthy_percentage = 50
+      min_healthy_percentage = var.elastic_agent_deployment == "app_bootstrap" ? 100 : 50
+      max_healthy_percentage = var.elastic_agent_deployment == "app_bootstrap" ? 150 : null
       instance_warmup        = 180
     }
   }
@@ -346,4 +344,17 @@ resource "aws_autoscaling_policy" "cpu" {
     }
     target_value = 60
   }
+}
+
+locals {
+  app_user_data = join("\n", compact([templatefile("${path.module}/bootstrap.sh.tftpl", {
+    config = base64encode(jsonencode(merge(local.config, {
+      role       = "app"
+      enabled    = var.start_app
+      secret_arn = var.secret_arns["app"]
+      release    = local.releases["app"]
+      images     = { for key in local.role_images["app"] : key => local.images[key] }
+      volume_id  = ""
+    })))
+  }), var.elastic_agent_deployment == "app_bootstrap" ? local.elastic_agent_command : ""]))
 }

@@ -158,3 +158,45 @@ variable "cloudfront_prefix_list_id" {
     error_message = "Supply an EC2 managed prefix list ID."
   }
 }
+
+variable "elastic_agent_deployment" {
+  description = "Deploy EDOT via SSM to project instances, or bootstrap only new app instances."
+  type        = string
+  default     = "disabled"
+  validation {
+    condition     = contains(["disabled", "ssm", "app_bootstrap"], var.elastic_agent_deployment)
+    error_message = "Choose disabled, ssm, or app_bootstrap."
+  }
+}
+
+variable "elastic_agent_secret_arn" {
+  description = "Dedicated Secrets Manager secret containing ELASTIC_OTLP_ENDPOINT and ELASTIC_OTLP_API_KEY. Its value never enters Terraform."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.elastic_agent_secret_arn == null || can(regex("^arn:[a-z0-9-]+:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+$", var.elastic_agent_secret_arn))
+    error_message = "Supply a complete Secrets Manager secret ARN."
+  }
+}
+
+variable "elastic_agent_kms_key_arn" {
+  description = "Optional customer-managed KMS key ARN for the dedicated EDOT secret."
+  type        = string
+  default     = null
+}
+
+variable "elastic_agent_docker_handoff" {
+  description = "Move app and Payments Docker metrics from the legacy collector to EDOT after EDOT starts."
+  type        = bool
+  default     = false
+}
+
+variable "elastic_agent_environment" {
+  description = "Deployment environment recorded on EDOT host metrics."
+  type        = string
+  default     = "production"
+  validation {
+    condition     = can(regex("^[a-zA-Z0-9_-]+$", var.elastic_agent_environment))
+    error_message = "Use letters, digits, underscores or hyphens for the environment."
+  }
+}

@@ -1,0 +1,58 @@
+receivers:
+  host_metrics/system:
+    collection_interval: 60s
+    scrapers:
+      cpu: {}
+      load: {}
+      memory: {}
+      paging: {}
+      disk: {}
+      filesystem: {}
+      network: {}
+
+processors:
+  memory_limiter:
+    check_interval: 5s
+    limit_mib: 96
+    spike_limit_mib: 24
+  resource/coinleaf:
+    attributes:
+      - key: host.name
+        value: __HOST_NAME__
+        action: upsert
+      - key: host.id
+        value: __HOST_ID__
+        action: upsert
+      - key: cloud.provider
+        value: aws
+        action: upsert
+      - key: cloud.region
+        value: __REGION__
+        action: upsert
+      - key: deployment.environment
+        value: split
+        action: upsert
+      - key: deployment.environment.name
+        value: __ENVIRONMENT__
+        action: upsert
+      - key: coinleaf.role
+        value: __ROLE__
+        action: upsert
+  batch:
+    timeout: 5s
+
+exporters:
+  otlp_http/elastic:
+    endpoint: __ENDPOINT__
+    headers:
+      Authorization: __AUTHORIZATION__
+
+service:
+  telemetry:
+    metrics:
+      level: none
+  pipelines:
+    metrics/system:
+      receivers: [host_metrics/system]
+      processors: [memory_limiter, resource/coinleaf, batch]
+      exporters: [otlp_http/elastic]

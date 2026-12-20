@@ -1,0 +1,33 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+for attempt in $(seq 1 120); do
+  if [ -s /etc/coinleaf/config.json ]; then break; fi
+  sleep 5
+done
+[ -s /etc/coinleaf/config.json ] || { echo "Coinleaf configuration unavailable" >&2; exit 1; }
+role=$(python3 -c 'import json; print(json.load(open("/etc/coinleaf/config.json"))["role"])')
+case "$role" in app|payments|users|money|payments_db) ;; *) echo "Unexpected Coinleaf role" >&2; exit 1 ;; esac
+%{ if docker_handoff ~}
+if [[ $role == app || $role == payments ]]; then
+  for attempt in $(seq 1 120); do
+    if systemctl is-active --quiet coinleaf.service; then break; fi
+    sleep 5
+  done
+  systemctl is-active --quiet coinleaf.service || { echo "Coinleaf service unavailable" >&2; exit 1; }
+fi
+%{ endif ~}
+install -d -m 0700 /opt/coinleaf/infra-agent
+exec 8>/run/lock/coinleaf-edot-stage.lock
+flock -x 8
+%{ for name, payload in assets ~}
+printf '%s' '${payload}' | base64 -d | gzip -d > '/opt/coinleaf/infra-agent/${name}.tmp'
+chmod ${name == "install.sh" ? "0700" : "0600"} '/opt/coinleaf/infra-agent/${name}.tmp'
+mv -f '/opt/coinleaf/infra-agent/${name}.tmp' '/opt/coinleaf/infra-agent/${name}'
+%{ endfor ~}
+args=(--secret-arn '${secret_arn}' --region '${region}' --environment '${environment}')
+case "$role" in
+  users|money|payments_db) args+=(--docker) ;;
+  app|payments) %{ if docker_handoff }args+=(--docker --handoff) ;;%{ else };;%{ endif }
+esac
+bash /opt/coinleaf/infra-agent/install.sh "$${args[@]}"

@@ -1,0 +1,31 @@
+[Unit]
+Description=Coinleaf Elastic OpenTelemetry infrastructure collector
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+UMask=0077
+Environment=ELASTIC_AGENT_OTEL=true
+Environment=GOMEMLIMIT=96MiB
+Environment=GOGC=50
+WorkingDirectory=/opt/coinleaf/infra-agent/elastic-agent
+RuntimeDirectory=coinleaf-edot
+RuntimeDirectoryMode=0700
+ExecStartPre=/usr/bin/python3 /opt/coinleaf/infra-agent/runtime.py
+ExecStart=/usr/bin/python3 /opt/coinleaf/infra-agent/runtime.py --run
+Restart=on-failure
+RestartSec=15
+TimeoutStartSec=90
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/run/coinleaf-edot /opt/coinleaf/infra-agent/elastic-agent/data
+MemoryHigh=256M
+MemoryMax=384M
+
+[Install]
+WantedBy=multi-user.target
