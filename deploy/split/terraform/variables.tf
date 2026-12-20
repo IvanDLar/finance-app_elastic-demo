@@ -148,3 +148,13 @@ variable "backup_permissions_boundary_arn" {
   type        = string
   default     = null
 }
+
+variable "cloudfront_prefix_list_id" {
+  description = "Regional CloudFront origin-facing AWS managed prefix list ID. If omitted, Terraform discovers it."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.cloudfront_prefix_list_id == null || can(regex("^pl-[a-f0-9]+$", var.cloudfront_prefix_list_id))
+    error_message = "Supply an EC2 managed prefix list ID."
+  }
+}

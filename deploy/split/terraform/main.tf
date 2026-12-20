@@ -271,6 +271,13 @@ resource "aws_launch_template" "app" {
   iam_instance_profile {
     name = aws_iam_instance_profile.role["app"].name
   }
+  dynamic "tag_specifications" {
+    for_each = toset(["instance", "volume"])
+    content {
+      resource_type = tag_specifications.value
+      tags          = { Project = var.name }
+    }
+  }
   metadata_options {
     http_tokens                 = "required"
     http_put_response_hop_limit = 2

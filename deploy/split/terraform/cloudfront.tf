@@ -1,12 +1,12 @@
 data "aws_ec2_managed_prefix_list" "cloudfront" {
-  count = var.use_aws_hostname ? 1 : 0
+  count = var.use_aws_hostname && var.cloudfront_prefix_list_id == null ? 1 : 0
   name  = "com.amazonaws.global.cloudfront.origin-facing"
 }
 
 resource "aws_vpc_security_group_ingress_rule" "cloudfront" {
   count             = var.use_aws_hostname ? 1 : 0
   security_group_id = aws_security_group.alb.id
-  prefix_list_id    = data.aws_ec2_managed_prefix_list.cloudfront[0].id
+  prefix_list_id    = coalesce(var.cloudfront_prefix_list_id, one(data.aws_ec2_managed_prefix_list.cloudfront[*].id))
   ip_protocol       = "tcp"
   from_port         = 80
   to_port           = 80
