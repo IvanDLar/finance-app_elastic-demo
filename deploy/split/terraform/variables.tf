@@ -31,14 +31,23 @@ variable "fixed_hosts" {
   }
 }
 variable "private_zone" { type = string }
+variable "use_aws_hostname" {
+  description = "Use a CloudFront-managed HTTPS hostname and an internal ALB."
+  type        = bool
+  default     = false
+}
 variable "app_host" {
-  type = string
+  type    = string
+  default = null
   validation {
-    condition     = can(regex("^([a-z0-9][a-z0-9-]*\\.)+[a-z]{2,63}$", var.app_host))
+    condition     = var.app_host == null || can(regex("^([a-z0-9][a-z0-9-]*\\.)+[a-z]{2,63}$", var.app_host))
     error_message = "Supply a lowercase bare DNS hostname."
   }
 }
-variable "certificate_arn" { type = string }
+variable "certificate_arn" {
+  type    = string
+  default = null
+}
 variable "ami_id" {
   type        = string
   description = "Operator x86_64 AMI with Docker, Compose v2, AWS CLI v2, Python 3, SSM agent, lsblk, blkid, wipefs and mkfs.ext4."

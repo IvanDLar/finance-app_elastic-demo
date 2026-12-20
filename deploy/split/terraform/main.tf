@@ -34,7 +34,7 @@ locals {
   }
   config = {
     region       = var.region
-    app_host     = var.app_host
+    app_host     = var.use_aws_hostname ? one(aws_cloudfront_distribution.app[*].domain_name) : var.app_host
     private_zone = var.private_zone
     queue_url    = aws_sqs_queue.payments.url
     registry     = var.ecr_registry
@@ -85,7 +85,7 @@ resource "aws_security_group" "fixed" {
   }
 }
 resource "aws_vpc_security_group_ingress_rule" "public" {
-  for_each          = toset(["80", "443"])
+  for_each          = var.use_aws_hostname ? toset([]) : toset(["80", "443"])
   security_group_id = aws_security_group.alb.id
   ip_protocol       = "tcp"
   from_port         = tonumber(each.key)
@@ -116,11 +116,17 @@ resource "aws_vpc_security_group_ingress_rule" "database" {
 }
 resource "aws_lb" "public" {
   name_prefix                = "cl-"
-  internal                   = false
+  internal                   = var.use_aws_hostname
   load_balancer_type         = "application"
   security_groups            = [aws_security_group.alb.id]
-  subnets                    = var.public_subnet_ids
+  subnets                    = var.use_aws_hostname ? var.private_subnet_ids : var.public_subnet_ids
   drop_invalid_header_fields = true
+  lifecycle {
+    precondition {
+      condition     = var.use_aws_hostname || (var.app_host != null && var.certificate_arn != null)
+      error_message = "Supply a DNS hostname and regional ACM certificate or select use_aws_hostname."
+    }
+  }
 }
 resource "aws_lb_target_group" "app" {
   name_prefix = "cl-"
@@ -141,15 +147,20 @@ resource "aws_lb_listener" "http" {
   port              = 80
   protocol          = "HTTP"
   default_action {
-    type = "redirect"
-    redirect {
-      port        = "443"
-      protocol    = "HTTPS"
-      status_code = "HTTP_301"
+    type             = var.use_aws_hostname ? "forward" : "redirect"
+    target_group_arn = var.use_aws_hostname ? aws_lb_target_group.app.arn : null
+    dynamic "redirect" {
+      for_each = var.use_aws_hostname ? [] : [true]
+      content {
+        port        = "443"
+        protocol    = "HTTPS"
+        status_code = "HTTP_301"
+      }
     }
   }
 }
 resource "aws_lb_listener" "https" {
+  count             = var.use_aws_hostname ? 0 : 1
   load_balancer_arn = aws_lb.public.arn
   port              = 443
   protocol          = "HTTPS"

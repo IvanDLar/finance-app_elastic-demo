@@ -65,3 +65,31 @@ Daily AWS Backup recovery points are crash-consistent EBS backups. Rehearse rest
 The dedicated Docker Stats collector alone receives the Docker socket. A read-only socket bind still grants powerful Docker API access. Restrict host and image administration accordingly. The separate OTLP receiver has no Docker socket. App and Payments containers use IMDSv2 with hop limit 2 for their instance roles. Database instances use hop limit 1.
 
 The ALB checks Caddy, the local gateway process and the local UI. Shared database and Payments outages are monitored separately to avoid replacing every app host during a shared dependency outage. The ALB terminates TLS and reaches Caddy over private HTTP. Security groups restrict Caddy to the ALB, Payments to app hosts, and each database to its authorized tier.
+
+## AWS-assigned hostname
+
+To deploy without buying or controlling a domain, set `use_aws_hostname = true`
+and leave `app_host` and `certificate_arn` unset. The deployment uses CloudFront's
+default HTTPS hostname and a private ALB origin. Configure the VPC with an
+internet gateway attached and IPv4 capacity in both private subnets for
+CloudFront-managed network interfaces. The private ALB listens on HTTP and
+accepts the CloudFront origin-facing prefix list. CloudFront uses the
+CachingDisabled policy and forwards viewer headers, cookies, methods and
+query strings. Do not replace it with a caching policy for authenticated traffic.
+
+Apply initially with `start_app = false` and `start_payments = false`.
+Read the generated address with `terraform output -raw app_https_url`,
+register the Cognito client callbacks and logout URL on it, and configure
+the matching role secrets. Enable Payments and then the app as described
+above. Use separate state and a separate distribution for production.
+The current IP-based production address can only move to the AWS-assigned
+hostname via a redirect or by clients adopting the new URL. Plan the redirect
+after migration and leave the original endpoint available for rollback.
+
+[AWS CloudFront private VPC origins](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-vpc-origins.html)
+
+If no suitable VPC exists, use the separate `deploy/split/network` root and
+its outputs for the workload root. Keep networking state separate. The
+staging default creates one NAT gateway shared across both private subnets.
+Set `nat_per_zone = true` for production to avoid a single zonal egress
+dependency. Check the CIDR against account network plans before applying.
