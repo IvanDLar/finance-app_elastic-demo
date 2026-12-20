@@ -149,51 +149,43 @@ func (a *application) storeCancel(w http.ResponseWriter, r *http.Request) {
 	a.forward(w, r, "gateway.store.cancel", http.MethodPost, a.paymentsURL+"/v1/store/premium/cancel", b)
 }
 
-// Strip query parameters before otelhttp sees the request, then pass the user
-// identifier in a header to the downstream service. Neither is recorded in spans.
-func (a *application) safeStoreQuery(operation, path string) http.Handler {
+// Pass checkout lookup identifiers to Payments as headers rather than URL parameters.
+func (a *application) safeStoreQuery(path string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := r.URL.Query().Get("user_id")
 		key := r.URL.Query().Get("idempotency_key")
 		fingerprint := r.URL.Query().Get("fingerprint")
-		clone := r.Clone(r.Context())
-		u := *r.URL
-		u.RawQuery = ""
-		clone.URL = &u
-		clone.RequestURI = u.EscapedPath()
-		a.tel.HTTP(operation, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if _, err := uuid.Parse(id); err != nil {
-				httpx.Error(w, 400, "invalid user")
+		if _, err := uuid.Parse(id); err != nil {
+			httpx.Error(w, 400, "invalid user")
+			return
+		}
+		req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, a.paymentsURL+path, nil)
+		if err != nil {
+			httpx.Error(w, 502, "payments service unavailable")
+			return
+		}
+		req.Header.Set("X-Demo-User-ID", id)
+		if path == "/v1/store/checkout/status" {
+			if _, err := uuid.Parse(key); err != nil {
+				httpx.Error(w, 400, "invalid idempotency key")
 				return
 			}
-			req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, a.paymentsURL+path, nil)
-			if err != nil {
-				httpx.Error(w, 502, "payments service unavailable")
-				return
-			}
-			req.Header.Set("X-Demo-User-ID", id)
-			if path == "/v1/store/checkout/status" {
-				if _, err := uuid.Parse(key); err != nil {
-					httpx.Error(w, 400, "invalid idempotency key")
-					return
-				}
-				req.Header.Set("X-Idempotency-Key", key)
-				req.Header.Set("X-Request-Fingerprint", fingerprint)
-			}
-			resp, err := a.client.Do(req)
-			if err != nil {
-				httpx.Error(w, 502, "payments service unavailable")
-				return
-			}
-			defer resp.Body.Close()
-			payload, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-			if err != nil {
-				httpx.Error(w, 502, "payments service unavailable")
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(resp.StatusCode)
-			_, _ = io.Copy(w, bytes.NewReader(payload))
-		})).ServeHTTP(w, clone)
+			req.Header.Set("X-Idempotency-Key", key)
+			req.Header.Set("X-Request-Fingerprint", fingerprint)
+		}
+		resp, err := a.client.Do(req)
+		if err != nil {
+			httpx.Error(w, 502, "payments service unavailable")
+			return
+		}
+		defer resp.Body.Close()
+		payload, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		if err != nil {
+			httpx.Error(w, 502, "payments service unavailable")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(resp.StatusCode)
+		_, _ = io.Copy(w, bytes.NewReader(payload))
 	})
 }

@@ -19,7 +19,7 @@ func (a *application) registerInsightsRoutes(mux *http.ServeMux) {
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			a.forwardInsights(w, r, route.operation, route.destination)
 		})
-		mux.Handle(route.pattern, a.tel.HTTPWithoutQuery(route.pattern, handler))
+		mux.Handle(route.pattern, handler)
 	}
 }
 

@@ -197,9 +197,17 @@ func (s *Service) SetHTTPStatus(span trace.Span, status int) {
 	span.SetAttributes(attribute.Int("http.response.status_code", status))
 }
 
-// HTTP wraps a mux with W3C trace propagation, server spans, request metrics, and correlated JSON logs.
+// HTTP records one server span and request metrics. An empty operation uses
+// the request's matched pattern for the transaction name.
 func (s *Service) HTTP(operation string, next http.Handler) http.Handler {
+	name := func(_ string, r *http.Request) string {
+		if operation == "" {
+			return r.Pattern
+		}
+		return operation
+	}
 	wrapped := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		operation := name(operation, r)
 		started := time.Now()
 		recorder := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(recorder, r)
@@ -212,7 +220,7 @@ func (s *Service) HTTP(operation string, next http.Handler) http.Handler {
 		s.duration.Record(r.Context(), float64(time.Since(started).Microseconds())/1000, metric.WithAttributes(attributes...))
 		s.Log(r.Context(), slog.LevelInfo, "request complete", "method", r.Method, "route", operation, "status", recorder.status, "duration_ms", time.Since(started).Milliseconds())
 	})
-	return otelhttp.NewHandler(wrapped, operation)
+	return otelhttp.NewHandler(wrapped, operation, otelhttp.WithSpanNameFormatter(name))
 }
 
 func (s *Service) Client() *http.Client {

@@ -3,15 +3,27 @@ package main
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"time"
 
+	"github.com/example/finance-apm-demo/services/internal/httpx"
 	"github.com/example/finance-apm-demo/services/internal/paymentdemo"
+	"github.com/example/finance-apm-demo/services/internal/telemetry"
 	"github.com/segmentio/kafka-go"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 )
+
+func registerDemoRoutes(mux *http.ServeMux, tel *telemetry.Service, demo *paymentdemo.Simulation) {
+	const get = "GET /v1/store/checkout/demo"
+	const post = "POST /v1/store/checkout/demo"
+	mux.Handle(get, tel.HTTPWithoutQuery(get, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		httpx.JSON(w, http.StatusOK, demo.Status(time.Now()))
+	})))
+	mux.Handle(post, tel.HTTPWithoutQuery(post, http.HandlerFunc(demo.ChangeMode)))
+}
 
 func runSimulation(s *paymentdemo.Simulation, ctx context.Context, app *app) {
 	paymentdemo.Run(ctx, s.NextCheckout, func(ctx context.Context, body []byte, mode string) {

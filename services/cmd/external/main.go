@@ -78,20 +78,20 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ready-local", readyLocal)
 	mux.Handle("GET /healthz", tel.HTTP("GET /healthz", http.HandlerFunc(app.health)))
-	mux.Handle("GET /api/users", tel.HTTP("GET /api/users", http.HandlerFunc(app.listUsers)))
+	mux.HandleFunc("GET /api/users", app.listUsers)
 	app.registerSharedRoutes(mux)
 	app.registerInsightsRoutes(mux)
-	mux.Handle("GET /api/transactions", tel.HTTP("GET /api/transactions", http.HandlerFunc(app.listTransactions)))
-	mux.Handle("POST /api/transactions", tel.HTTP("POST /api/transactions", http.HandlerFunc(app.createTransaction)))
-	mux.Handle("GET /api/transactions/{id}", tel.HTTP("GET /api/transactions/{id}", http.HandlerFunc(app.getTransaction)))
-	mux.Handle("PATCH /api/transactions/{id}", tel.HTTP("PATCH /api/transactions/{id}", http.HandlerFunc(app.updateTransaction)))
-	mux.Handle("DELETE /api/transactions/{id}", tel.HTTP("DELETE /api/transactions/{id}", http.HandlerFunc(app.deleteTransaction)))
-	mux.Handle("GET /api/store/products", app.tel.HTTPWithoutQuery("GET /api/store/products", http.HandlerFunc(app.storeProducts)))
-	mux.Handle("POST /api/store/checkout", app.tel.HTTPWithoutQuery("POST /api/store/checkout", http.HandlerFunc(app.storeCheckout)))
-	mux.Handle("POST /api/store/premium/cancel", app.tel.HTTPWithoutQuery("POST /api/store/premium/cancel", http.HandlerFunc(app.storeCancel)))
-	mux.Handle("GET /api/store/orders", app.safeStoreQuery("GET /api/store/orders", "/v1/store/orders"))
-	mux.Handle("GET /api/store/premium", app.safeStoreQuery("GET /api/store/premium", "/v1/store/premium"))
-	mux.Handle("GET /api/store/checkout/status", app.safeStoreQuery("GET /api/store/checkout/status", "/v1/store/checkout/status"))
+	mux.HandleFunc("GET /api/transactions", app.listTransactions)
+	mux.HandleFunc("POST /api/transactions", app.createTransaction)
+	mux.HandleFunc("GET /api/transactions/{id}", app.getTransaction)
+	mux.HandleFunc("PATCH /api/transactions/{id}", app.updateTransaction)
+	mux.HandleFunc("DELETE /api/transactions/{id}", app.deleteTransaction)
+	mux.HandleFunc("GET /api/store/products", app.storeProducts)
+	mux.HandleFunc("POST /api/store/checkout", app.storeCheckout)
+	mux.HandleFunc("POST /api/store/premium/cancel", app.storeCancel)
+	mux.Handle("GET /api/store/orders", app.safeStoreQuery("/v1/store/orders"))
+	mux.Handle("GET /api/store/premium", app.safeStoreQuery("/v1/store/premium"))
+	mux.Handle("GET /api/store/checkout/status", app.safeStoreQuery("/v1/store/checkout/status"))
 
 	if app.demoRemote {
 		mux.HandleFunc("GET /api/store/checkout/demo", app.remoteDemo)
@@ -110,7 +110,7 @@ func main() {
 		defer func() { <-demoDone }()
 	}
 
-	server := &http.Server{Addr: ":" + envOr("PORT", "8080"), Handler: cors(app.accountAccessMiddleware(mux)), ReadHeaderTimeout: 5 * time.Second}
+	server := &http.Server{Addr: ":" + envOr("PORT", "8080"), Handler: app.gatewayHandler(mux), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		tel.Log(context.Background(), slog.LevelInfo, "external communications listening", "address", server.Addr)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

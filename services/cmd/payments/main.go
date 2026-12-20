@@ -139,10 +139,7 @@ func main() {
 	mux.Handle("POST /v1/store/premium/cancel", a.safeHTTP("POST /v1/store/premium/cancel", http.HandlerFunc(a.cancel)))
 	if os.Getenv("PAYMENTS_DEMO_ENABLED") == "true" {
 		demo := &paymentdemo.Simulation{}
-		mux.HandleFunc("GET /v1/store/checkout/demo", func(w http.ResponseWriter, r *http.Request) {
-			httpx.JSON(w, http.StatusOK, demo.Status(time.Now()))
-		})
-		mux.HandleFunc("POST /v1/store/checkout/demo", demo.ChangeMode)
+		registerDemoRoutes(mux, tel, demo)
 		done := make(chan struct{})
 		go func() { defer close(done); runSimulation(demo, ctx, a) }()
 		defer func() { <-done }()
