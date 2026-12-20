@@ -10,6 +10,11 @@ The independent Terraform root is `deploy/split/terraform`. The legacy root rema
 - A versioned S3 release bucket and private ECR repositories named `coinleaf/<image-key>`. Use immutable ECR tags and restrict publishing rights. Release archives use S3-managed encryption. If the bucket uses a customer-managed KMS key, extend the role's decrypt permission and key policy before deployment.
 - Five Secrets Manager JSON secrets in the deployment region. Provide their ARNs to Terraform. Keep values in Secrets Manager and out of Terraform inputs, source, user data and logs. For customer-managed Secrets Manager keys, set `secret_kms_key_arns` and authorize the instance roles in the key policies. For a customer-managed EBS key, set `ebs_kms_key_arn` and authorize EC2 and AWS Backup in its key policy.
 
+For the deployment identity in account 122114398812, see the
+[staging IAM policies and CLI profile setup](../deploy/split/iam-bootstrap/README.md).
+Use the staging artifact and ECR prefixes described there when deploying
+with that scoped role.
+
 ## Secret contracts
 
 The `app` secret contains `OAUTH2_PROXY_CLIENT_ID`, `OAUTH2_PROXY_CLIENT_SECRET`, `OAUTH2_PROXY_COOKIE_SECRET`, `OAUTH2_PROXY_OIDC_ISSUER_URL`, `COGNITO_HOST`, `USERS_DATABASE_URL`, `MONEY_DATABASE_URL`, `ELASTIC_OTLP_ENDPOINT` and `ELASTIC_OTLP_API_KEY`. Optional fields are `COINLEAF_ADMIN_EMAIL`, `ELASTICSEARCH_URL` and `ELASTICSEARCH_API_KEY`. Use the same cookie secret on every app replica. Use the Cognito hosted-domain hostname without a scheme. Configure the staging OAuth client with `https://<app_host>/oauth2/callback` and `https://<app_host>/signed-out`, authorization code with PKCE, verified email and the openid/email scopes. Keep existing production callbacks available during staging.

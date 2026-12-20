@@ -137,3 +137,14 @@ variable "payments_release" {
     error_message = "Pin a versioned Payments release and its lowercase SHA-256."
   }
 }
+
+variable "runtime_permissions_boundary_arn" {
+  description = "Administrator-controlled IAM boundary for generated EC2 service roles."
+  type        = string
+  default     = null
+}
+variable "backup_permissions_boundary_arn" {
+  description = "Administrator-controlled IAM boundary for the generated AWS Backup role."
+  type        = string
+  default     = null
+}

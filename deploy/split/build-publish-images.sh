@@ -6,12 +6,14 @@ if [ "$#" -ne 4 ]; then
   exit 2
 fi
 region=$1 registry=$2 tag=$3 output=$4
+prefix=${COINLEAF_ECR_PREFIX:-coinleaf}
+[[ $prefix =~ ^[a-z0-9]+([._/-][a-z0-9]+)*$ ]] || exit 2
 [[ $registry =~ ^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com$ ]] || exit 2
 [[ $tag =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,100}$ ]] || exit 2
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 aws ecr get-login-password --region "$region" | docker login --username AWS --password-stdin "$registry"
 for key in caddy oauth2_proxy client_ui external users money payments mock_stripe collector docker_metrics postgres; do
-  image="$registry/coinleaf/$key:$tag"
+  image="$registry/$prefix/$key:$tag"
   case "$key" in
     client_ui)
       docker build --platform linux/amd64 -t "$image" \
@@ -35,12 +37,12 @@ for key in caddy oauth2_proxy client_ui external users money payments mock_strip
   esac
   docker push "$image"
 done
-python3 - "$region" "$tag" "$output" <<'PY'
+python3 - "$region" "$tag" "$output" "$prefix" <<'PY'
 import json, subprocess, sys
-region, tag, output = sys.argv[1:]
+region, tag, output, prefix = sys.argv[1:]
 images = {}
 for key in "caddy oauth2_proxy client_ui external users money payments mock_stripe collector docker_metrics postgres".split():
-    repository = "coinleaf/" + key
+    repository = prefix + "/" + key
     digest = subprocess.check_output(["aws", "ecr", "describe-images", "--region", region,
         "--repository-name", repository, "--image-ids", "imageTag=" + tag,
         "--query", "imageDetails[0].imageDigest", "--output", "text"], text=True).strip()

@@ -1,0 +1,167 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "RuntimeRoleCreation",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateRole"
+      ],
+      "Resource": [
+        "arn:aws:iam::122114398812:role/coinleaf-split-staging-app-*",
+        "arn:aws:iam::122114398812:role/coinleaf-split-staging-payments-*",
+        "arn:aws:iam::122114398812:role/coinleaf-split-staging-users-*",
+        "arn:aws:iam::122114398812:role/coinleaf-split-staging-money-*",
+        "arn:aws:iam::122114398812:role/coinleaf-split-staging-payments_db-*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "iam:PermissionsBoundary": "arn:aws:iam::122114398812:policy/CoinleafSplitStagingRuntimeBoundary"
+        }
+      }
+    },
+    {
+      "Sid": "BackupRoleCreation",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateRole"
+      ],
+      "Resource": "arn:aws:iam::122114398812:role/coinleaf-split-staging-backup-*",
+      "Condition": {
+        "StringEquals": {
+          "iam:PermissionsBoundary": "arn:aws:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForBackup"
+        }
+      }
+    },
+    {
+      "Sid": "ManageScopedRoles",
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetRole",
+        "iam:TagRole",
+        "iam:UntagRole",
+        "iam:GetRolePolicy",
+        "iam:PutRolePolicy",
+        "iam:DeleteRolePolicy",
+        "iam:ListRolePolicies",
+        "iam:ListAttachedRolePolicies",
+        "iam:ListInstanceProfilesForRole",
+        "iam:DeleteRole",
+        "iam:UpdateAssumeRolePolicy"
+      ],
+      "Resource": [
+        "arn:aws:iam::122114398812:role/coinleaf-split-staging-app-*",
+        "arn:aws:iam::122114398812:role/coinleaf-split-staging-payments-*",
+        "arn:aws:iam::122114398812:role/coinleaf-split-staging-users-*",
+        "arn:aws:iam::122114398812:role/coinleaf-split-staging-money-*",
+        "arn:aws:iam::122114398812:role/coinleaf-split-staging-payments_db-*",
+        "arn:aws:iam::122114398812:role/coinleaf-split-staging-backup-*"
+      ]
+    },
+    {
+      "Sid": "AttachSsmOnly",
+      "Effect": "Allow",
+      "Action": [
+        "iam:AttachRolePolicy",
+        "iam:DetachRolePolicy"
+      ],
+      "Resource": [
+        "arn:aws:iam::122114398812:role/coinleaf-split-staging-app-*",
+        "arn:aws:iam::122114398812:role/coinleaf-split-staging-payments-*",
+        "arn:aws:iam::122114398812:role/coinleaf-split-staging-users-*",
+        "arn:aws:iam::122114398812:role/coinleaf-split-staging-money-*",
+        "arn:aws:iam::122114398812:role/coinleaf-split-staging-payments_db-*"
+      ],
+      "Condition": {
+        "ArnEquals": {
+          "iam:PolicyARN": "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+        }
+      }
+    },
+    {
+      "Sid": "AttachBackupOnly",
+      "Effect": "Allow",
+      "Action": [
+        "iam:AttachRolePolicy",
+        "iam:DetachRolePolicy"
+      ],
+      "Resource": "arn:aws:iam::122114398812:role/coinleaf-split-staging-backup-*",
+      "Condition": {
+        "ArnEquals": {
+          "iam:PolicyARN": "arn:aws:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForBackup"
+        }
+      }
+    },
+    {
+      "Sid": "ScopedInstanceProfiles",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateInstanceProfile",
+        "iam:GetInstanceProfile",
+        "iam:AddRoleToInstanceProfile",
+        "iam:RemoveRoleFromInstanceProfile",
+        "iam:DeleteInstanceProfile",
+        "iam:TagInstanceProfile",
+        "iam:UntagInstanceProfile"
+      ],
+      "Resource": "arn:aws:iam::122114398812:instance-profile/coinleaf-split-staging-*"
+    },
+    {
+      "Sid": "PassRuntimeToEc2",
+      "Effect": "Allow",
+      "Action": [
+        "iam:PassRole"
+      ],
+      "Resource": [
+        "arn:aws:iam::122114398812:role/coinleaf-split-staging-app-*",
+        "arn:aws:iam::122114398812:role/coinleaf-split-staging-payments-*",
+        "arn:aws:iam::122114398812:role/coinleaf-split-staging-users-*",
+        "arn:aws:iam::122114398812:role/coinleaf-split-staging-money-*",
+        "arn:aws:iam::122114398812:role/coinleaf-split-staging-payments_db-*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "iam:PassedToService": "ec2.amazonaws.com"
+        }
+      }
+    },
+    {
+      "Sid": "PassBackupToBackup",
+      "Effect": "Allow",
+      "Action": [
+        "iam:PassRole"
+      ],
+      "Resource": "arn:aws:iam::122114398812:role/coinleaf-split-staging-backup-*",
+      "Condition": {
+        "StringEquals": {
+          "iam:PassedToService": "backup.amazonaws.com"
+        }
+      }
+    },
+    {
+      "Sid": "ServiceLinkedRoleDiscovery",
+      "Effect": "Allow",
+      "Action": [
+        "iam:GetRole"
+      ],
+      "Resource": "arn:aws:iam::122114398812:role/aws-service-role/*"
+    },
+    {
+      "Sid": "CreateRequiredServiceLinkedRoles",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateServiceLinkedRole"
+      ],
+      "Resource": "arn:aws:iam::122114398812:role/aws-service-role/*",
+      "Condition": {
+        "StringEquals": {
+          "iam:AWSServiceName": [
+            "autoscaling.amazonaws.com",
+            "elasticloadbalancing.amazonaws.com",
+            "vpcorigin.cloudfront.amazonaws.com"
+          ]
+        }
+      }
+    }
+  ]
+}

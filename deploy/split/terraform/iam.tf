@@ -1,6 +1,7 @@
 resource "aws_iam_role" "role" {
-  for_each    = local.roles
-  name_prefix = "${var.name}-${each.key}-"
+  for_each             = local.roles
+  name_prefix          = "${var.name}-${each.key}-"
+  permissions_boundary = var.runtime_permissions_boundary_arn
   assume_role_policy = jsonencode({
     Version   = "2012-10-17"
     Statement = [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "ec2.amazonaws.com" } }]
@@ -42,7 +43,8 @@ resource "aws_iam_role_policy" "runtime" {
   })
 }
 resource "aws_iam_role" "backup" {
-  name_prefix = "${var.name}-backup-"
+  name_prefix          = "${var.name}-backup-"
+  permissions_boundary = var.backup_permissions_boundary_arn
   assume_role_policy = jsonencode({
     Version   = "2012-10-17"
     Statement = [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "backup.amazonaws.com" } }]
