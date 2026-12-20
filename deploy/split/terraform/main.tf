@@ -356,5 +356,7 @@ locals {
       images     = { for key in local.role_images["app"] : key => local.images[key] }
       volume_id  = ""
     })))
-  }), var.elastic_agent_deployment == "app_bootstrap" ? local.elastic_agent_command : ""]))
+    }), var.elastic_agent_deployment == "app_bootstrap" ? templatefile("${path.module}/elastic-agent-app-bootstrap.sh.tftpl", {
+    command = base64gzip(local.elastic_agent_command)
+  }) : ""]))
 }

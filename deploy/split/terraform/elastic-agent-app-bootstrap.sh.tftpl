@@ -1,0 +1,43 @@
+# Install asynchronously after the app is ready. Limit the download and
+# extraction job so Caddy and the application retain CPU and disk access.
+install -d -m 0700 /opt/coinleaf
+cat > /opt/coinleaf/edot-app-bootstrap.sh <<'COINLEAF_EDOT_BOOTSTRAP'
+#!/bin/bash
+set -euo pipefail
+umask 077
+ready=0
+for attempt in $(seq 1 180); do
+  if curl --fail --silent --max-time 4 http://127.0.0.1:8080/lb-health >/dev/null; then
+    ready=$((ready + 1))
+    if [ "$ready" -ge 3 ]; then break; fi
+  else
+    ready=0
+  fi
+  sleep 5
+done
+[ "$ready" -ge 3 ] || { echo "App health check did not become ready" >&2; exit 1; }
+printf '%s' '${command}' | base64 -d | gzip -d | bash
+COINLEAF_EDOT_BOOTSTRAP
+chmod 0700 /opt/coinleaf/edot-app-bootstrap.sh
+cat > /etc/systemd/system/coinleaf-edot-bootstrap.service <<'UNIT'
+[Unit]
+Description=Install Coinleaf EDOT after app readiness
+Wants=network-online.target
+After=network-online.target docker.service coinleaf.service
+
+[Service]
+Type=simple
+ExecStart=/bin/bash /opt/coinleaf/edot-app-bootstrap.sh
+Nice=19
+CPUQuota=25%
+IOWeight=10
+IOSchedulingClass=idle
+MemoryMax=384M
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now --no-block coinleaf-edot-bootstrap.service
