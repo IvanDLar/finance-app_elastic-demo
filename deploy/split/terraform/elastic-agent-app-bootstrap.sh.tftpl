@@ -16,28 +16,11 @@ for attempt in $(seq 1 180); do
   sleep 5
 done
 [ "$ready" -ge 3 ] || { echo "App health check did not become ready" >&2; exit 1; }
-printf '%s' '${command}' | base64 -d | gzip -d | bash
+${command}
 COINLEAF_EDOT_BOOTSTRAP
 chmod 0700 /opt/coinleaf/edot-app-bootstrap.sh
-cat > /etc/systemd/system/coinleaf-edot-bootstrap.service <<'UNIT'
-[Unit]
-Description=Install Coinleaf EDOT after app readiness
-Wants=network-online.target
-After=network-online.target docker.service coinleaf.service
-
-[Service]
-Type=simple
-ExecStart=/bin/bash /opt/coinleaf/edot-app-bootstrap.sh
-Nice=19
-CPUQuota=25%
-IOWeight=10
-IOSchedulingClass=idle
-MemoryMax=384M
-Restart=on-failure
-RestartSec=60
-
-[Install]
-WantedBy=multi-user.target
-UNIT
-systemctl daemon-reload
-systemctl enable --now --no-block coinleaf-edot-bootstrap.service
+systemd-run --unit=coinleaf-edot-bootstrap --collect \
+  --property=Nice=19 --property=CPUQuota=25% --property=IOWeight=10 \
+  --property=IOSchedulingClass=idle --property=MemoryMax=384M \
+  --property=Restart=on-failure --property=RestartSec=60 \
+  /bin/bash /opt/coinleaf/edot-app-bootstrap.sh

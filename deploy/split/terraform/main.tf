@@ -357,6 +357,6 @@ locals {
       volume_id  = ""
     })))
     }), var.elastic_agent_deployment == "app_bootstrap" ? templatefile("${path.module}/elastic-agent-app-bootstrap.sh.tftpl", {
-    command = base64gzip(local.elastic_agent_command)
+    command = local.elastic_agent_command
   }) : ""]))
 }

@@ -15,9 +15,15 @@ at runtime. Terraform, SSM documents and user data contain only the ARN.
   Database hosts enable Docker metrics. App and Payments hosts initially
   collect host metrics only.
 * `app_bootstrap` embeds the same installer in app launch-template user data.
-  New app instances schedule EDOT after three successful local health checks.
-  The installer runs in a low-priority, resource-limited systemd service
-  and retries on failure or after reboot. Existing app instances
+  New app instances schedule EDOT after three successful local health checks
+  on `http://127.0.0.1:8080/lb-health`. The installer runs in a transient
+  systemd service with low CPU and I/O priority, a 25% CPU quota and a 384 MiB
+  memory limit. It retries on failure after 60 seconds while the host remains
+  up. The transient service does not survive reboot. If the host reboots
+  before installation completes, rerun the saved
+  `/opt/coinleaf/edot-app-bootstrap.sh` under the same resource limits or
+  deploy through SSM. Once installed, the collector service is enabled
+  persistently and starts on subsequent boots. Existing app instances
   change through the existing ASG instance refresh when Terraform applies the
   new launch template. Fixed hosts retain their user data. This mode keeps the
   secret access policies for all five roles so previously installed agents
