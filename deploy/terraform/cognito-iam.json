@@ -1,0 +1,51 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "CreateCoinleafPool",
+      "Effect": "Allow",
+      "Action": ["cognito-idp:CreateUserPool", "cognito-idp:TagResource"],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "us-east-1",
+          "aws:RequestTag/Project": "coinleaf"
+        },
+        "StringEqualsIfExists": {"aws:ResourceTag/Project": "coinleaf"},
+        "ForAllValues:StringEquals": {"aws:TagKeys": ["Project"]}
+      }
+    },
+    {
+      "Sid": "ManageCoinleafPool",
+      "Effect": "Allow",
+      "Action": [
+        "cognito-idp:DescribeUserPool",
+        "cognito-idp:UpdateUserPool",
+        "cognito-idp:DeleteUserPool",
+        "cognito-idp:GetUserPoolMfaConfig",
+        "cognito-idp:SetUserPoolMfaConfig",
+        "cognito-idp:ListTagsForResource",
+        "cognito-idp:GetUICustomization",
+        "cognito-idp:SetUICustomization",
+        "cognito-idp:CreateUserPoolDomain",
+        "cognito-idp:UpdateUserPoolDomain",
+        "cognito-idp:DeleteUserPoolDomain",
+        "cognito-idp:CreateUserPoolClient",
+        "cognito-idp:DescribeUserPoolClient",
+        "cognito-idp:UpdateUserPoolClient",
+        "cognito-idp:DeleteUserPoolClient",
+        "cognito-idp:AdminCreateUser",
+        "cognito-idp:AdminDisableUser"
+      ],
+      "Resource": "arn:aws:cognito-idp:us-east-1:*:userpool/*",
+      "Condition": {"StringEquals": {"aws:ResourceTag/Project": "coinleaf"}}
+    },
+    {
+      "Sid": "CheckDomainAvailability",
+      "Effect": "Allow",
+      "Action": "cognito-idp:DescribeUserPoolDomain",
+      "Resource": "*",
+      "Condition": {"StringEquals": {"aws:RequestedRegion": "us-east-1"}}
+    }
+  ]
+}

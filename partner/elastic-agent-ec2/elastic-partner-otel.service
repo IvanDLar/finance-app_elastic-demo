@@ -1,0 +1,27 @@
+[Unit]
+Description=Elastic Agent OpenTelemetry collector
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+UMask=0077
+Environment=ELASTIC_AGENT_OTEL=true
+WorkingDirectory=/opt/elastic-partner-otel/current
+RuntimeDirectory=elastic-partner-otel
+RuntimeDirectoryMode=0700
+ExecStartPre=/usr/bin/python3 /opt/elastic-partner-otel/render-config.py --settings /etc/elastic-partner-otel/settings.json --output /run/elastic-partner-otel/collector.yaml
+ExecStart=/opt/elastic-partner-otel/current/otelcol --config=/run/elastic-partner-otel/collector.yaml
+Restart=on-failure
+RestartSec=15
+TimeoutStartSec=90
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/run/elastic-partner-otel /opt/elastic-partner-otel/current/data
+
+[Install]
+WantedBy=multi-user.target

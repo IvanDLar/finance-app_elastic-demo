@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+root=$(cd "$dir/../.." && pwd)
+for tool in aws docker helm kubectl python3 terraform; do
+  command -v "$tool" >/dev/null || { printf 'Required tool missing: %s\n' "$tool" >&2; exit 1; }
+done
+cluster=$(terraform -chdir="$dir/terraform" output -raw cluster_name)
+region=$(terraform -chdir="$dir/terraform" output -raw region)
+repo=$(terraform -chdir="$dir/terraform" output -raw repository_url)
+[[ "$cluster" == coinleaf-payments-demo && "$repo" == */coinleaf-payments-demo ]]
+export KUBECONFIG="$dir/.kubeconfig"
+aws eks update-kubeconfig --region "$region" --name "$cluster" --kubeconfig "$KUBECONFIG"
+kubectl apply -f "$dir/kubernetes/nodepool.yaml"
+namespace=coinleaf-eks-demo
+otel_namespace=opentelemetry-operator-system
+for ns in "$namespace" "$otel_namespace"; do
+  kubectl create namespace "$ns" --dry-run=client -o yaml | kubectl apply -f -
+done
+
+python3 - "${COINLEAF_ENV_FILE:-$root/.env}" "$otel_namespace" <<'PY' | kubectl apply --server-side --field-manager=coinleaf-demo -f -
+import base64, json, os, sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+keys = {"ELASTIC_OTLP_ENDPOINT": "elastic_otlp_endpoint", "ELASTIC_OTLP_API_KEY": "elastic_api_key"}
+values = {}
+file = Path(sys.argv[1])
+if file.exists():
+    for line in file.read_text().splitlines():
+        key, separator, val = line.partition("=")
+        if separator and key in keys:
+            values[key] = val.strip().strip("'\042")
+values = {key: os.environ.get(key, values.get(key, "")) for key in keys}
+url = urlsplit(values["ELASTIC_OTLP_ENDPOINT"])
+if url.scheme != "https" or not url.hostname or url.username or url.query or url.fragment or not values["ELASTIC_OTLP_API_KEY"]:
+    sys.exit("Configure a managed HTTPS Elastic OTLP endpoint and API key.")
+print(json.dumps({
+    "apiVersion": "v1", "kind": "Secret",
+    "metadata": {"name": "elastic-secret-otel", "namespace": sys.argv[2]},
+    "type": "Opaque",
+    "data": {keys[key]: base64.b64encode(val.encode()).decode() for key, val in values.items()},
+}))
+PY
+
+helm repo add open-telemetry https://open-telemetry.github.io/opentelemetry-helm-charts
+helm repo add kedacore https://kedacore.github.io/charts
+helm repo update open-telemetry kedacore
+helm upgrade --install opentelemetry-kube-stack open-telemetry/opentelemetry-kube-stack \
+  --namespace "$otel_namespace" --version 0.16.0 --wait --timeout 10m \
+  -f https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.5.7/deploy/helm/edot-collector/kube-stack/managed_otlp/values.yaml \
+  -f "$dir/kubernetes/edot.yaml"
+helm upgrade --install keda kedacore/keda --version 2.20.2 \
+  --namespace keda --create-namespace --wait --timeout 5m
+
+tag=$(cd "$root" && git ls-files -co --exclude-standard -z services |
+  sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)
+registry=${repo%%/*}
+aws ecr get-login-password --region "$region" | docker login --username AWS --password-stdin "$registry"
+for service in payments mock-stripe payment-rehearsal; do
+  image_tag="$service-$tag"
+  if ! aws ecr describe-images --region "$region" --repository-name "${repo#*/}" \
+    --image-ids "imageTag=$image_tag" >/dev/null 2>&1; then
+    docker buildx build --platform linux/amd64 --build-arg "SERVICE=$service" \
+      --tag "$repo:$image_tag" --push "$root/services"
+  fi
+done
+
+sed -e "s|PAYMENTS_IMAGE|$repo:payments-$tag|" \
+  -e "s|MOCK_STRIPE_IMAGE|$repo:mock-stripe-$tag|" "$dir/kubernetes/workloads.yaml" |
+  kubectl -n "$namespace" apply -f -
+kubectl -n "$namespace" rollout status deployment/kafka --timeout=8m
+for attempt in {1..30}; do
+  if kubectl -n "$namespace" exec deployment/kafka -- /opt/kafka/bin/kafka-topics.sh \
+    --bootstrap-server localhost:9092 --create --if-not-exists \
+    --topic coinleaf-payments-rehearsal --partitions 12 --replication-factor 1; then
+    break
+  fi
+  if (( attempt == 30 )); then exit 1; fi
+  sleep 3
+done
+kubectl -n "$namespace" exec deployment/kafka -- /opt/kafka/bin/kafka-topics.sh \
+  --bootstrap-server localhost:9092 --topic coinleaf-payments-rehearsal --describe |
+  grep -E 'PartitionCount:[[:space:]]*12([[:space:]]|$)'
+kubectl -n "$namespace" create configmap rehearsal-images --from-literal="producer=$repo:payment-rehearsal-$tag" \
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n "$namespace" apply -f "$dir/kubernetes/scaling.yaml"
+kubectl -n "$namespace" rollout status deployment/mock-stripe --timeout=5m
+kubectl -n "$namespace" rollout status deployment/payments --timeout=8m
+kubectl -n "$namespace" wait scaledobject/payments-lag --for=condition=Ready --timeout=120s

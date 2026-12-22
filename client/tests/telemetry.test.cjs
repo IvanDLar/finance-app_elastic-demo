@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
 
-function loadTelemetry(fetchImpl, env = {}) {
+function loadTelemetry(fetchImpl, env = {}, replace = () => {}) {
   const exportUrls = [];
   const spans = [];
   const tracer = { startSpan(name, options = {}, parent) {
@@ -30,7 +30,7 @@ function loadTelemetry(fetchImpl, env = {}) {
   const source = fs.readFileSync(require('node:path').join(__dirname, '../app/telemetry.ts'), 'utf8');
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
   const exports = {};
-  vm.runInNewContext(code, { exports, require: name => dependencies[name], window: { location: { origin: 'http://localhost:3000' } }, process: { env }, Headers, URL, DOMException, fetch: fetchImpl });
+  vm.runInNewContext(code, { exports, require: name => dependencies[name], window: { location: { origin: 'http://localhost:3000', replace } }, process: { env }, Headers, URL, DOMException, fetch: fetchImpl });
   return { apiFetch: exports.apiFetch, spans, exportUrls };
 }
 
@@ -57,7 +57,9 @@ test('propagates an HTTP client child span without transaction data', async () =
   assert.equal(spans[1].options.kind, 2);
   assert.equal(spans[1].parent.span, spans[0]);
   assert.equal(request.init.headers.get('traceparent'), spans[1].name);
-  assert.equal(spans[1].options.attributes['server.address'], 'localhost');
+  assert.equal(spans[1].options.attributes['peer.service'], 'external-communications');
+  assert.equal(spans[1].options.attributes['server.address'], undefined);
+  assert.equal(spans[1].options.attributes['server.port'], undefined);
   assert.equal(spans[1].options.attributes['http.request.method'], 'DELETE');
   assert.doesNotMatch(JSON.stringify(spans[1].options.attributes), /secret-id|private/);
   assert.equal(spans[1].attributes['http.response.status_code'], 200);
@@ -68,4 +70,15 @@ test('ends and marks both spans when an HTTP request fails', async () => {
   const { apiFetch, spans } = loadTelemetry(async () => ({ status: 503, ok: false }));
   await assert.rejects(apiFetch('/users'), /503/);
   assert.ok(spans.every(span => span.ended && span.statuses.some(status => status.code === 2)));
+});
+
+test('an expired EC2 session returns to the sign-in gate only for same-origin API requests', async () => {
+  for (const [enabled, base, redirect] of [['true', '/api', ['/']], ['false', '/api', []], ['true', 'https://example.org/api', []]]) {
+    const visits = [];
+    const { apiFetch } = loadTelemetry(async () => ({ status: 401, ok: false }), {
+      NEXT_PUBLIC_COGNITO_ENABLED: enabled, NEXT_PUBLIC_API_BASE_URL: base,
+    }, path => visits.push(path));
+    await assert.rejects(apiFetch('/users'), /401/);
+    assert.deepEqual(visits, redirect);
+  }
 });

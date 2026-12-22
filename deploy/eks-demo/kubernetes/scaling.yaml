@@ -1,0 +1,26 @@
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: payments-lag
+spec:
+  scaleTargetRef:
+    name: payments
+  pollingInterval: 5
+  minReplicaCount: 1
+  maxReplicaCount: 6
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 45
+          policies:
+            - {type: Percent, value: 100, periodSeconds: 15}
+  triggers:
+    - type: kafka
+      metadata:
+        bootstrapServers: "kafka.coinleaf-eks-demo.svc.cluster.local:9092"
+        consumerGroup: coinleaf-rehearsal-workers
+        topic: coinleaf-payments-rehearsal
+        lagThreshold: "150"
+        offsetResetPolicy: earliest
+        limitToPartitionsWithLag: "true"

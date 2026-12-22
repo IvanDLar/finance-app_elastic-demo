@@ -16,11 +16,17 @@ for path in client services db observability deploy; do
   rm -rf "/opt/coinleaf/$path"
   cp -a "$path" /opt/coinleaf/
 done
+# The release carries Cognito settings. Only the host generates the session key.
+# Rotate it on each publish to invalidate existing proxy sessions.
 install -m 600 .env docker-compose.yml /opt/coinleaf/
+session_key=$(openssl rand -hex 16)
+printf '\nOAUTH2_PROXY_COOKIE_SECRET=%s\n' "$session_key" >> /opt/coinleaf/.env
+unset session_key
 cd /opt/coinleaf
 # PostgreSQL, APM Server and the Collector read bind mounts as non-root users.
 chown -R root:root db observability deploy
-chmod 644 db/*.sql observability/*.yml deploy/Caddyfile
+chmod 755 deploy/auth
+chmod 644 db/*.sql observability/*.yml deploy/Caddyfile deploy/auth/*
 cat > /etc/systemd/system/coinleaf.service <<'UNIT'
 [Unit]
 Description=Coinleaf Docker Compose
@@ -45,15 +51,32 @@ systemctl daemon-reload
 systemctl enable coinleaf
 compose=(docker compose -f docker-compose.yml -f deploy/docker-compose.ec2.yml)
 "${compose[@]}" config --quiet
+# Older Compose releases can silently ignore !reset. Refuse to expose a backend.
+"${compose[@]}" config --format json | python3 -c '
+import json, sys
+services = json.load(sys.stdin)["services"]
+for name, service in services.items():
+    if name != "caddy" and service.get("ports"):
+        sys.exit(f"{name} has public ports. Upgrade Docker Compose before deploying.")
+'
 COMPOSE_PARALLEL_LIMIT=2 "${compose[@]}" build
 if ! systemctl restart coinleaf; then
   journalctl -u coinleaf -n 35 --no-pager
   exit 1
 fi
+host=$(sed -n 's/^APP_HOST=//p' .env)
+status() {
+  curl --silent --max-time 5 --resolve "$host:443:127.0.0.1" \
+    -o /dev/null -w '%{http_code}' "https://$host$1"
+}
 for attempt in {1..90}; do
-  if curl -fsS --max-time 5 http://127.0.0.1/ >/dev/null &&
-     curl -fsS --max-time 5 http://127.0.0.1/api/users >/dev/null; then
-    echo 'Coinleaf UI and API ready through Caddy.'
+  if [[ $(status /) == 302 && $(status /sign-in) == 200 &&
+        $(status /signed-out) == 200 && $(status /auth-assets/auth.css) == 200 &&
+        $(status /auth-assets/coinleaf-logo.png) == 200 && $(status /oauth2/start) == 302 &&
+        $(status /api/me) == 401 && $(status /api/store/checkout/demo) == 401 && $(status /v1/traces) == 401 ]] &&
+     "${compose[@]}" exec -T caddy wget -q -O /dev/null http://client-ui:3000/ &&
+     "${compose[@]}" exec -T caddy wget -q -O /dev/null http://external-communications:8080/healthz; then
+    echo 'HTTPS login gate ready. Anonymous API and trace requests rejected.'
     exit 0
   fi
   sleep 3

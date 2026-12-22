@@ -1,14 +1,96 @@
+x-go-telemetry: &go-telemetry
+  DEPLOYMENT_ENVIRONMENT: ec2
+  OTEL_RESOURCE_ATTRIBUTES: host.name=coinleaf-ec2
+
 services:
+  docker-metrics:
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    restart: unless-stopped
+    user: "0:0"
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    environment:
+      ELASTIC_OTLP_ENDPOINT: ${ELASTIC_OTLP_ENDPOINT:-}
+      ELASTIC_OTLP_API_KEY: ${ELASTIC_OTLP_API_KEY:-}
+      OTEL_RESOURCE_ATTRIBUTES: host.name=coinleaf-ec2,deployment.environment=ec2
+    volumes:
+      - ./observability/docker-metrics.yml:/etc/otelcol-contrib/config.yaml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+  # Compose v2.24.4+. Only the authenticated gateway publishes ports.
+  client-ui:
+    ports: !reset []
+    build:
+      args:
+        NEXT_PUBLIC_DEPLOYMENT_ENVIRONMENT: ec2
+  external-communications:
+    ports: !reset []
+    environment:
+      <<: *go-telemetry
+      COINLEAF_COGNITO_ISSUER: ${OAUTH2_PROXY_OIDC_ISSUER_URL:?Missing Cognito issuer}
+      COINLEAF_ADMIN_EMAIL: ${COINLEAF_ADMIN_EMAIL:-}
+  money:
+    environment:
+      <<: *go-telemetry
+      COINLEAF_COGNITO_ISSUER: ${OAUTH2_PROXY_OIDC_ISSUER_URL:?Missing Cognito issuer}
+  users:
+    environment: *go-telemetry
+  payments:
+    environment: *go-telemetry
+  mock-stripe:
+    environment: *go-telemetry
+  otel-collector:
+    ports: !reset []
+
+  oauth2-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      OAUTH2_PROXY_CLIENT_ID: ${OAUTH2_PROXY_CLIENT_ID:?Missing Cognito client ID}
+      OAUTH2_PROXY_CLIENT_SECRET: ${OAUTH2_PROXY_CLIENT_SECRET:?Missing Cognito secret}
+      OAUTH2_PROXY_COOKIE_SECRET: ${OAUTH2_PROXY_COOKIE_SECRET:?Missing session secret}
+      OAUTH2_PROXY_OIDC_ISSUER_URL: ${OAUTH2_PROXY_OIDC_ISSUER_URL:?Missing Cognito issuer}
+    command:
+      - --http-address=0.0.0.0:4180
+      - --provider=oidc
+      - --scope=openid email
+      - --set-xauthrequest=true
+      - --redirect-url=https://${APP_HOST:?Missing host}/oauth2/callback
+      - --whitelist-domain=${COGNITO_HOST:?Missing Cognito hostname}
+      - --email-domain=*
+      - --code-challenge-method=S256
+      - --insecure-oidc-skip-nonce=false
+      - --insecure-oidc-allow-unverified-email=false
+      - --skip-jwt-bearer-tokens=false
+      - --cookie-name=__Host-coinleaf
+      - --cookie-secure=true
+      - --cookie-httponly=true
+      - --cookie-samesite=lax
+      - --cookie-expire=30m
+      - --session-cookie-minimal=true
+      - --request-logging=false
+      - --reverse-proxy=true
+      - --upstream=static://404
+
   caddy:
-    image: caddy:2.10-alpine
+    image: caddy:2.11.9-alpine
     restart: unless-stopped
     ports:
       - "80:80"
+      - "443:443"
+    environment:
+      APP_HOST: ${APP_HOST:?Missing host}
+      COGNITO_LOGOUT_URL_ENCODED: ${COGNITO_LOGOUT_URL_ENCODED:?Missing sign-out target}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/auth:/srv/coinleaf-auth:ro
       - caddy-data:/data
       - caddy-config:/config
     depends_on:
+      oauth2-proxy:
+        condition: service_started
       client-ui:
         condition: service_started
       external-communications:

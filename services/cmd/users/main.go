@@ -41,10 +41,15 @@ func main() {
 		ON CONFLICT DO NOTHING`); err != nil {
 		panic(fmt.Errorf("seed second demo user: %w", err))
 	}
+	if err := gateway.initializeAccounts(); err != nil {
+		panic(fmt.Errorf("initialize account identities: %w", err))
+	}
 	controller := NewUsersController(gateway)
 	handler := NewUsersHandler(controller, tel)
 
 	mux := http.NewServeMux()
+	mux.Handle("POST /v1/account/resolve", tel.HTTPWithoutQuery("POST /v1/account/resolve", http.HandlerFunc(handler.ResolveAccount)))
+	mux.Handle("POST /v1/account/lookup", tel.HTTPWithoutQuery("POST /v1/account/lookup", http.HandlerFunc(handler.LookupAccount)))
 	for _, pattern := range []string{"GET /v1/me/preferences", "PATCH /v1/me/preferences"} {
 		mux.Handle(pattern, tel.HTTPWithoutQuery(pattern, http.HandlerFunc(handler.Preferences)))
 	}

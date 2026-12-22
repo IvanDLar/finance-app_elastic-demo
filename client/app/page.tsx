@@ -19,6 +19,17 @@ import formStyles from './Components/AddTransactionWidget/AddTransactionWidget.m
 import { apiFetch } from './telemetry';
 import type { Categories } from './Types/Categories';
 
+const cognitoEnabled = process.env.NEXT_PUBLIC_COGNITO_ENABLED === 'true';
+
+function endCognitoSession() {
+  localStorage.removeItem('coinleaf-demo-user');
+  const form = document.createElement('form');
+  form.method = 'post';
+  form.action = '/logout';
+  document.body.appendChild(form);
+  form.submit();
+}
+
 type User = { id: string; display_name: string; email: string };
 type Tx = { id: string; user_id: string; description: string; payee: string; amount: string; currency: string; category: string; transaction_date: string };
 type Form = { title: string; payee: string; amount: string; income: boolean; category: string; date: string; currency: string };
@@ -43,6 +54,8 @@ export default function Home() {
   const [users,setUsers] = useState<User[]>([]);
   const [user,setUser] = useState('');
   const [choice,setChoice] = useState('');
+  const [signedInProfile,setSignedInProfile] = useState<User | null>(null);
+  const [testProfiles,setTestProfiles] = useState<User[]>([]);
   const [dashboard,setDashboard] = useState<DashboardQuery | null>(null);
   const [recentPage,setRecentPage] = useState(1);
   const [recentPageSize,setRecentPageSize] = useState(10);
@@ -71,13 +84,32 @@ export default function Home() {
   const transactionAttempt = useRef<{ fingerprint:string; id:string } | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     setMonth(today().slice(0,7));
-    const saved = localStorage.getItem('coinleaf-demo-user') || '';
-    apiFetch('/users', {}, 'users.list').then((data: User[]) => {
-      setUsers(data || []);
-      if (data?.some((u: User) => u.id === saved)) setUser(saved);
-      setChoice(data?.[0]?.id || '');
-    }).catch(e => setError(e.message)).finally(() => setLoading(false));
+    if (cognitoEnabled) {
+      localStorage.removeItem('coinleaf-demo-user');
+      apiFetch('/me', {}, 'profile.current').then((data: { profile: User; test_profiles: User[] }) => {
+        if (cancelled) return;
+        if (!data?.profile?.id) throw new Error('Unable to load your profile.');
+        const tests = data.test_profiles || [];
+        setSignedInProfile(data.profile);
+        setTestProfiles(tests);
+        setUsers([data.profile, ...tests]);
+        setUser(data.profile.id);
+      }).catch(() => {
+        if (!cancelled) setError('Unable to load your profile. Refresh the page to try again.');
+      }).finally(() => { if (!cancelled) setLoading(false); });
+    } else {
+      const saved = localStorage.getItem('coinleaf-demo-user') || '';
+      apiFetch('/users', {}, 'users.list').then((data: User[]) => {
+        if (cancelled) return;
+        setUsers(data || []);
+        if (data?.some((u: User) => u.id === saved)) setUser(saved);
+        setChoice(data?.[0]?.id || '');
+      }).catch(e => { if (!cancelled) setError(e.message); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    }
+    return () => { cancelled = true; };
   }, []);
   const load = useCallback(async () => {
     if (!user || !month) return;
@@ -235,7 +267,7 @@ export default function Home() {
       const body = sharedTarget
         ? JSON.stringify(editing ? transactionPayload : { ...transactionPayload, request_id:transactionAttempt.current?.id || crypto.randomUUID() })
         : JSON.stringify({ user_id:user, ...transactionPayload });
-      await (sharedTarget ? sharedCall(user, path, { method:editing ? 'PATCH' : 'POST', body }, editing ? 'shared-transactions.update' : 'shared-transactions.create') : apiFetch(path, { method:editing ? 'PATCH' : 'POST', body }, editing ? 'transactions.update' : 'transactions.create'));
+      await (sharedTarget ? sharedCall(user, path, { method:editing ? 'PATCH' : 'POST', body }, editing ? 'shared-transactions.update' : 'shared-transactions.create') : sharedCall(user, path, { method:editing ? 'PATCH' : 'POST', body }, editing ? 'transactions.update' : 'transactions.create'));
       if (session !== sessionGeneration.current) return;
       transactionAttempt.current = null;
       setEditing(''); setForm(empty());
@@ -250,8 +282,10 @@ export default function Home() {
       }
     } catch(e) { if (session === sessionGeneration.current) setError(e instanceof Error ? e.message : 'Unable to save'); } finally { if (session === sessionGeneration.current) setSaving(false); }
   }
-  async function remove(id: string) { const session = sessionGeneration.current; setError(''); try { await apiFetch(`/transactions/${encodeURIComponent(id)}`, {method:'DELETE'}, 'transactions.delete'); if (session === sessionGeneration.current) { setSelected(null); setView(detailOrigin); } } catch(e) { if (session === sessionGeneration.current) setError(e instanceof Error ? e.message : 'Unable to delete'); } }
-  function logout() { sessionGeneration.current++; requestGeneration.current++; transactionAttempt.current=null; localStorage.removeItem('coinleaf-demo-user'); setUser(''); setDashboard(null); setRecentPage(1); setRecentPageSize(10); setDraftPageSize(10); setPreferencesSaved(false); setPreferencesError(''); setDetailOrigin('dashboard'); setSelected(null); setSharedSpaces([]); setSharedFocus({spaceId:'',transactionId:null,nonce:sharedFocus.nonce+1}); setForm(empty()); setFormTargetSpaceId('personal'); setFormReturnSpaceId(null); setEditing(''); setLoading(false); setSaving(false); setView('dashboard'); }
+  async function remove(id: string) { const session = sessionGeneration.current; setError(''); try { await sharedCall(user, `/transactions/${encodeURIComponent(id)}`, {method:'DELETE'}, 'transactions.delete'); if (session === sessionGeneration.current) { setSelected(null); setView(detailOrigin); } } catch(e) { if (session === sessionGeneration.current) setError(e instanceof Error ? e.message : 'Unable to delete'); } }
+  function logout() {
+    if (cognitoEnabled) return endCognitoSession();
+    sessionGeneration.current++; requestGeneration.current++; transactionAttempt.current=null; localStorage.removeItem('coinleaf-demo-user'); setUser(''); setDashboard(null); setRecentPage(1); setRecentPageSize(10); setDraftPageSize(10); setPreferencesSaved(false); setPreferencesError(''); setDetailOrigin('dashboard'); setSelected(null); setSharedSpaces([]); setSharedFocus({spaceId:'',transactionId:null,nonce:sharedFocus.nonce+1}); setForm(empty()); setFormTargetSpaceId('personal'); setFormReturnSpaceId(null); setEditing(''); setLoading(false); setSaving(false); setView('dashboard'); }
   function addTransaction() { setForm(empty()); setEditing(''); setFormTargetSpaceId('personal'); setFormReturnSpaceId(null); setView('form'); }
   function cancelTransaction() {
     if (formReturnSpaceId) {
@@ -260,12 +294,60 @@ export default function Home() {
     } else setView(editing ? 'detail' : 'dashboard');
     setError('');
   }
+  function selectTestProfile(id: string) {
+    if (!signedInProfile || (id !== signedInProfile.id && !testProfiles.some(profile => profile.id === id))) return;
+    sessionGeneration.current++;
+    requestGeneration.current++;
+    sharedSpaceGeneration.current++;
+    transactionAttempt.current = null;
+    setUser(id);
+    setDashboard(null);
+    setRecentPage(1);
+    setRecentPageSize(10);
+    setDraftPageSize(10);
+    setPreferencesSaved(false);
+    setPreferencesError('');
+    setPreferencesLoading(false);
+    setDetailOrigin('dashboard');
+    setSelected(null);
+    setSharedSpaces([]);
+    setSharedFocus(previous => ({ spaceId:'', transactionId:null, nonce:previous.nonce + 1 }));
+    setForm(empty());
+    setFormTargetSpaceId('personal');
+    setFormReturnSpaceId(null);
+    setEditing('');
+    setSaving(false);
+    setError('');
+    setView('dashboard');
+  }
+  const testingProfile = !!signedInProfile && user !== signedInProfile.id;
   const active = users.find(u=>u.id===user);
   return <>
-    <nav className="nav" aria-label="Main navigation"><button type="button" className="nav-greeting" onClick={()=>setView('dashboard')}>{active ? `Hi, ${active.display_name.split(' ')[0]}` : 'Coinleaf'}</button>{user && <><div className="nav-links"><button type="button" onClick={()=>setView('dashboard')}>Home</button><button type="button" onClick={()=>setView('transactions')}>Transactions</button><button type="button" onClick={()=>setView('store')}>Store</button><button type="button" onClick={()=>setView('spaces')}>Shared Spending</button></div><button type="button" className="nav-shared-mobile" onClick={()=>setView('spaces')}>Shared Spending</button><NotificationBell userId={user} users={users} onOpenComment={(spaceId,transactionId)=>{setSharedFocus(previous=>({spaceId,transactionId,nonce:previous.nonce+1}));setView('spaces');}}/><button type="button" className="nav-profile" aria-label="Profile" onClick={()=>setView('profile')}><PersonOutlineIcon /></button></>}</nav>
+    <nav className="nav" aria-label="Main navigation"><button type="button" className="nav-greeting" onClick={()=>setView('dashboard')}>{active ? `Hi, ${active.display_name.split(/[@\s]/)[0]}` : 'Coinleaf'}</button>{user && <><div className="nav-links"><button type="button" onClick={()=>setView('dashboard')}>Home</button><button type="button" onClick={()=>setView('transactions')}>Transactions</button><button type="button" onClick={()=>setView('store')}>Store</button><button type="button" onClick={()=>setView('spaces')}>Shared Spending</button></div><button type="button" className="nav-shared-mobile" onClick={()=>setView('spaces')}>Shared Spending</button><NotificationBell key={user} userId={user} users={users} onOpenComment={(spaceId,transactionId)=>{setSharedFocus(previous=>({spaceId,transactionId,nonce:previous.nonce+1}));setView('spaces');}}/><button type="button" className="nav-profile" aria-label="Profile" onClick={()=>setView('profile')}><PersonOutlineIcon /></button></>}</nav>
+    {testingProfile && <aside className="test-profile-banner" role="status">
+      <span>Testing as {active?.display_name}</span>
+      <button type="button" className="button secondary" onClick={()=>selectTestProfile(signedInProfile!.id)}>Return to my profile</button>
+    </aside>}
     {error && view !== 'spaces' && <p role="alert" className="notice error">{error}</p>}
-    {!user ? <section className="panel"><h1>Welcome to Coinleaf</h1><p>Mock login for local development. No password or security is provided.</p>{loading ? <p>Loading users…</p> : users.length === 0 ? <p>No users available. Check that the API is running and a user is seeded.</p> : <form onSubmit={e=>{e.preventDefault();localStorage.setItem('coinleaf-demo-user',choice);setUser(choice);}}><label>Choose a local user<select value={choice} onChange={e=>setChoice(e.target.value)}>{users.map(u=><option value={u.id} key={u.id}>{u.display_name} ({u.email})</option>)}</select></label><button className="button">Continue</button></form>}</section>
-    : view === 'profile' ? <section className="panel profile-panel"><h1>Profile</h1><p>{active?.display_name}</p><p>{active?.email}</p><p>Mock local session</p><div className="actions"><button className="button" onClick={()=>setView('dashboard')}>Back</button><button className="button secondary" onClick={()=>{setDraftPageSize(recentPageSize);setPreferencesSaved(false);setView('preferences');}}>Preferences</button><button className="button secondary" onClick={logout}>Log out</button></div><ApiExplorer userId={user}/></section>
+    {!user ? <section className="panel"><h1>Welcome to Coinleaf</h1><p>{cognitoEnabled ? 'Your signed-in profile will open automatically.' : 'Mock login for local development. No password or security is provided.'}</p>{loading ? <p>Loading profile…</p> : cognitoEnabled ? <button className="button" onClick={()=>window.location.reload()}>Retry</button> : users.length === 0 ? <p>No users available. Check that the API is running and a user is seeded.</p> : <form onSubmit={e=>{e.preventDefault();localStorage.setItem('coinleaf-demo-user',choice);setUser(choice);}}><label>Choose a local user<select value={choice} onChange={e=>setChoice(e.target.value)}>{users.map(u=><option value={u.id} key={u.id}>{u.display_name} ({u.email})</option>)}</select></label><button className="button">Continue</button></form>}{cognitoEnabled && <button className="button secondary" onClick={logout}>Log out</button>}</section>
+    : view === 'profile' ? <section className="panel profile-panel">
+      <h1>Profile</h1>
+      {(!signedInProfile || signedInProfile.display_name !== signedInProfile.email) && <p>{signedInProfile?.display_name || active?.display_name}</p>}
+      <p>{signedInProfile?.email || active?.email}</p>
+      {!cognitoEnabled && <p>Mock local session</p>}
+      {cognitoEnabled && testProfiles.length > 0 && <section className="test-profile-list" aria-label="Test profiles">
+        <h2>Test profiles</h2>
+        {testProfiles.map(profile => <button type="button" className="button secondary" key={profile.id}
+          disabled={user === profile.id} onClick={()=>selectTestProfile(profile.id)}>Open {profile.display_name}</button>)}
+        {testingProfile && <button type="button" className="button" onClick={()=>selectTestProfile(signedInProfile!.id)}>Return to my profile</button>}
+      </section>}
+      <div className="actions">
+        <button className="button" onClick={()=>setView('dashboard')}>Back</button>
+        <button className="button secondary" onClick={()=>{setDraftPageSize(recentPageSize);setPreferencesSaved(false);setView('preferences');}}>Preferences</button>
+        <button className="button secondary" onClick={logout}>Log out</button>
+      </div>
+      <ApiExplorer key={user} userId={user}/>
+    </section>
     : view === 'preferences' ? <section className="panel">
       <h1>Preferences</h1>
       <form onSubmit={savePreferences}>
@@ -284,7 +366,7 @@ export default function Home() {
     </section>
     : view === 'transactions' ? null
     : view === 'spaces' ? <SharedSpaces key={`${user}:${sharedFocus.nonce}`} userId={user} users={users} initialSpaceId={sharedFocus.spaceId} initialTransactionId={sharedFocus.transactionId} onExit={()=>setView('dashboard')} onAdd={addForSpace} onEdit={editShared} onSpacesChange={setSharedSpaces}/>
-    : view === 'store' ? <Store userId={user}/>
+    : view === 'store' ? <Store key={user} userId={user}/>
     : view === 'detail' && selected ? <section className="panel transaction-detail"><button type="button" className="detail-back" onClick={()=>setView(detailOrigin)}>← Back to transactions</button><div className="detail-heading"><TransactionIcon category={selected.category}/><div><h1>{selected.description}</h1><p>{selected.category}</p></div><TransactionAmount transaction={selected}/></div><dl><div><dt>Payee</dt><dd>{selected.payee || '—'}</dd></div><div><dt>Date</dt><dd>{selected.transaction_date.slice(0,10)}</dd></div><div><dt>Currency</dt><dd>{selected.currency}</dd></div><div><dt>Transaction ID</dt><dd>{selected.id}</dd></div></dl><div className="actions"><button type="button" className="button" onClick={()=>edit(selected)}>Edit transaction</button><button type="button" className="button danger" onClick={()=>{if (window.confirm('Delete this transaction?')) void remove(selected.id);}}>Delete transaction</button></div></section>
     : view === 'form' ? <section className="panel"><h1>{editing ? 'Edit Transaction' : 'Add Transaction'}</h1><form onSubmit={submit} className={formStyles['add-transaction-forms']}>
       <label>Shared destination{editing ? <input aria-label="Shared destination" value={formTargetSpaceId==='personal'?'Personal':sharedSpaces.find(space=>space.id===formTargetSpaceId)?.name || 'Shared space'} readOnly disabled/> : <select aria-label="Shared destination" value={formTargetSpaceId} onChange={e=>setFormTargetSpaceId(e.target.value)}><option value="personal">Personal</option>{sharedSpaces.map(space=><option key={space.id} value={space.id}>{space.name}</option>)}</select>}</label>

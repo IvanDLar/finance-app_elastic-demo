@@ -52,7 +52,7 @@ func main() {
 		usersURL:    strings.TrimRight(envOr("USERS_URL", "http://users:8081"), "/"),
 		moneyURL:    strings.TrimRight(envOr("MONEY_URL", "http://money:8082"), "/"),
 		paymentsURL: strings.TrimRight(envOr("PAYMENTS_URL", "http://payments:8083"), "/"),
-		producer:    &kafka.Writer{Addr: kafka.TCP(envOr("KAFKA_BROKER", "kafka:9092")), Topic: envOr("PAYMENTS_TOPIC", "payment-requests"), Balancer: &kafka.Hash{}, RequiredAcks: kafka.RequireAll},
+		producer:    &kafka.Writer{Addr: kafka.TCP(envOr("KAFKA_BROKER", "kafka:9092")), Topic: envOr("PAYMENTS_TOPIC", "payment-requests"), Balancer: &kafka.Hash{}, RequiredAcks: kafka.RequireAll, BatchTimeout: 25 * time.Millisecond},
 		client:      tel.Client(),
 		tel:         tel,
 	}
@@ -75,7 +75,21 @@ func main() {
 	mux.Handle("GET /api/store/premium", app.safeStoreQuery("GET /api/store/premium", "/v1/store/premium"))
 	mux.Handle("GET /api/store/checkout/status", app.safeStoreQuery("GET /api/store/checkout/status", "/v1/store/checkout/status"))
 
-	server := &http.Server{Addr: ":" + envOr("PORT", "8080"), Handler: cors(mux), ReadHeaderTimeout: 5 * time.Second}
+	if app.accountProfilesEnabled() {
+		demo := &simulation{}
+		mux.HandleFunc("GET /api/store/checkout/demo", func(w http.ResponseWriter, r *http.Request) {
+			httpx.JSON(w, http.StatusOK, demo.status(time.Now()))
+		})
+		mux.HandleFunc("POST /api/store/checkout/demo", demo.changeMode)
+		demoDone := make(chan struct{})
+		go func() {
+			defer close(demoDone)
+			demo.run(ctx, app)
+		}()
+		defer func() { <-demoDone }()
+	}
+
+	server := &http.Server{Addr: ":" + envOr("PORT", "8080"), Handler: cors(app.accountAccessMiddleware(mux)), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		tel.Log(context.Background(), slog.LevelInfo, "external communications listening", "address", server.Addr)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -201,6 +215,11 @@ func (a *application) call(ctx context.Context, method, destination string, body
 	}
 	if len(body) > 0 {
 		request.Header.Set("Content-Type", "application/json")
+	}
+	if access, ok := ctx.Value(accountAccessKey{}).(accountAccess); ok &&
+		strings.HasPrefix(destination, a.moneyURL+"/v1/transactions/") &&
+		(method == http.MethodGet || method == http.MethodPatch || method == http.MethodDelete) {
+		request.Header.Set(demoActorHeader, access.actor)
 	}
 	response, err := a.client.Do(request)
 	if err != nil {

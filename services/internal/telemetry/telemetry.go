@@ -42,6 +42,9 @@ func New(ctx context.Context, serviceName string) (*Service, error) {
 	endpoint := envOr("OTEL_EXPORTER_OTLP_ENDPOINT", "http://otel-collector:4318")
 	environment := envOr("DEPLOYMENT_ENVIRONMENT", "local")
 	res, err := resource.New(ctx,
+		resource.WithTelemetrySDK(),
+		resource.WithFromEnv(),
+		resource.WithDetectors(dockerContainerDetector{}),
 		resource.WithAttributes(
 			attribute.String("service.name", serviceName),
 			attribute.String("service.version", envOr("SERVICE_VERSION", "0.1.0")),
@@ -214,6 +217,20 @@ func (s *Service) HTTP(operation string, next http.Handler) http.Handler {
 
 func (s *Service) Client() *http.Client {
 	return &http.Client{Timeout: 5 * time.Second, Transport: otelhttp.NewTransport(http.DefaultTransport)}
+}
+
+// ElasticsearchClient identifies analytics requests as Elasticsearch dependencies.
+func (s *Service) ElasticsearchClient() *http.Client {
+	return &http.Client{
+		Timeout: 5 * time.Second,
+		Transport: otelhttp.NewTransport(http.DefaultTransport, otelhttp.WithSpanOptions(
+			trace.WithAttributes(
+				attribute.String("db.system.name", "elasticsearch"),
+				attribute.String("db.system", "elasticsearch"), // compatibility with older Elastic OTLP intake
+				attribute.String("peer.service", "elasticsearch"),
+			),
+		)),
+	}
 }
 
 func (s *Service) Log(ctx context.Context, level slog.Level, message string, attributes ...any) {

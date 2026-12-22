@@ -2,9 +2,8 @@
 
 The Collector is configured to send traces, metrics, and application logs to
 Elastic Cloud's managed OTLP intake. Set `ELASTIC_OTLP_ENDPOINT` and
-`ELASTIC_OTLP_API_KEY` in the ignored `.env` file; see `.env.example`. The
-local Elasticsearch/APM containers remain available but are no longer the
-Collector's destination. See the [architecture diagrams](docs/ARCHITECTURE.md)
+`ELASTIC_OTLP_API_KEY` in the ignored `.env` file; see `.env.example`. Elastic storage and Kibana
+are provided by your cloud project. See the [architecture diagrams](docs/ARCHITECTURE.md)
 for the application and telemetry paths.
 
 For a code-first explanation of traces, metrics, logs, propagation, the
@@ -14,8 +13,7 @@ Collector pipelines, and Elastic verification, read the
 A runnable local simulation of the supplied architecture. It deliberately keeps the business domain small, while making a single transaction operation travel through the pieces that matter for APM:
 
 The client adapts the Next.js frontend from `IvanDLar/finance-app` to this
-stack. Its sign-in is a local user selector for demonstration only, not real
-authentication. The original simulation client is preserved in `client-legacy/`.
+stack. Local development uses a demo profile selector. The [EC2 deployment](#single-host-ec2-deployment) requires an invitation and Amazon Cognito sign-in. The original simulation client is preserved in `client-legacy/`.
 See [the integration specification](docs/FRONTEND_INTEGRATION_SPEC.md) for the
 field mapping and supported functionality.
 
@@ -51,8 +49,6 @@ The gateway validates the owner with `users` before creating a transaction in `m
 | `money` | Transaction domain API | `money-db` only |
 | `payments` | Mock checkout and premium billing | `payments-db` only |
 | `otel-collector` | OTLP ingestion, batching, log collection and export fan-out | none |
-| `apm-server` | Elastic's OTLP intake and APM document conversion | Elasticsearch only |
-| `elasticsearch`, `kibana` | Local telemetry storage and exploration UI | Elasticsearch volume |
 
 The three domain databases are isolated. The demo picker includes Alex Morgan and Blair Chen.
 
@@ -115,7 +111,7 @@ one-time demo items. The gateway publishes checkout requests to Kafka; the Go
 `payments` service consumes them and uses its own PostgreSQL database. A separate
 mock Stripe container is called over HTTP: it does not contact Stripe, collect card details, or
 charge real money. Other catalog items are demonstration purchases, not enabled
-product features. Existing user selection is mock authentication.
+product features. The profile selector switches between shared demo datasets.
 
 The first premium day is simulated at checkout. A worker checks every 30
 seconds for daily renewals, including missed periods after a restart.
@@ -164,30 +160,18 @@ Example create body:
 
 ## Run it locally
 
-1. Give Elasticsearch the kernel setting it requires on Linux, if it is not already set:
+1. Configure the managed OTLP endpoint and API key in `.env` using
+   `.env.example` as a template. Set the cloud Elasticsearch endpoint and key
+   if you want transaction analytics.
+
+2. Start the stack.
 
    ```bash
-   sudo sysctl -w vm.max_map_count=262144
-   ```
-
-2. Optionally copy the image version defaults, then build and start the stack:
-
-   ```bash
-   cp .env.example .env
    docker compose up --build
    ```
 
-   The first run pulls the Elastic, PostgreSQL, Collector, Go, Node, and Nginx images. Elasticsearch and Kibana may take a minute to become ready.
-
-3. Open the services:
-
-   | URL | Use |
-   | --- | --- |
-   | [http://localhost:3000](http://localhost:3000) | Transaction UI |
-   | [http://localhost:8080/healthz](http://localhost:8080/healthz) | Gateway health |
-   | [http://localhost:5601](http://localhost:5601) | Kibana |
-   | [http://localhost:9200](http://localhost:9200) | Elasticsearch API |
-   | [http://localhost:8888/metrics](http://localhost:8888/metrics) | Collector's own Prometheus metrics |
+3. Open [Coinleaf](http://localhost:3000). Explore telemetry in your
+   Elastic Cloud project.
 
 4. Add, edit, and delete at least one transaction. In Kibana, use **Observability → APM → Services** and open `external-communications`, `money`, `users`, or `client-ui`. The transaction creation trace includes all four service hops. The UI creates browser spans and injects the W3C `traceparent` header into the gateway call.
 
@@ -199,7 +183,7 @@ docker compose logs -f otel-collector
 
 The `debug` exporter gives an immediate second destination for traces, metrics and logs; the `otlphttp/elastic-apm` exporter is the production-path destination in this demo.
 
-To reset databases and all Elasticsearch/APM data, use this intentionally destructive command:
+To reset the local databases and Docker volumes, use this destructive command:
 
 ```bash
 docker compose down -v
@@ -226,9 +210,8 @@ those entities to enqueue every affected transaction ID. Elasticsearch cannot
 join independent SQL tables automatically. Mapping changes for existing
 indices may require a versioned index and reindexing.
 
-For local Elasticsearch, the index requests two primaries and two replicas;
-replicas remain unassigned on a single node. Serverless manages shard settings
-and rejects explicit shard/replica counts. Watch `docker compose logs -f money` for retry errors, and inspect
+Set `ANALYTICS_SERVERLESS=true` for Serverless, which manages shard settings.
+Without `ELASTICSEARCH_URL`, the analytics publisher is disabled. Watch `docker compose logs -f money` for retry errors, and inspect
 `analytics_outbox` in PostgreSQL to see pending work. This is a demo polling
 publisher: it holds a database transaction during each Elasticsearch request;
 production use should account for throughput, failures, schema migrations,
@@ -274,7 +257,7 @@ configured Collector destination. See Elastic's [upstream Collector guidance](ht
 
 The committed stack implements all phases, but this sequence makes failures easy to isolate when adapting it to a real environment.
 
-1. **Boot the backing services.** Start `users-db`, `money-db`, Elasticsearch, Kibana, and APM Server. Confirm both PostgreSQL health checks and `curl http://localhost:9200` before introducing app traffic.
+1. **Boot the backing services.** Start the PostgreSQL databases and confirm their health checks. Verify your managed Elastic endpoint is configured.
 2. **Verify the Collector boundary.** Start `otel-collector`; its `debug` exporter makes it possible to prove receipt before relying on Kibana. Test its own endpoint with `curl http://localhost:8888/metrics`.
 3. **Start the domain services.** The Users and Money services wait for their dedicated database, expose `/healthz`, and can be tested directly from inside the Docker network. Confirm a call to Money creates database spans and request metrics in Collector logs.
 4. **Start the gateway.** Confirm `GET /healthz` verifies both upstream services. Test `POST /api/transactions` to establish trace propagation across the two domain services.
@@ -299,106 +282,199 @@ docker-compose.yml         Full local topology
 
 ## Single-host EC2 deployment
 
-### Terraform
+The EC2 deployment uses Amazon Cognito for invite-only access. Coinleaf hosts
+the sign-in entry and signed-out pages. Cognito serves the branded credential,
+first-time password setup and password recovery screens. See the
+[authentication PRD](docs/COGNITO_AUTH_PRD.md) and
+[engineering design and ERD](docs/COGNITO_AUTH_ERD.md). The local Compose stack
+uses mock profiles and must stay on a trusted network.
+Use Terraform for EC2. The previous standalone AWS CLI launcher is disabled
+because it cannot configure the login gate.
 
-Terraform creates one Ubuntu 24.04 EC2 instance, an encrypted 40 GiB gp3 root
-disk, an Elastic IP, a security group and an EC2 key pair. The default
-`t3.large` runs the application, PostgreSQL, Kafka and Elastic services together.
-Use a region with a default VPC and public default subnets.
+```mermaid
+flowchart LR
+    Browser -->|HTTPS| Caddy
+    Caddy -->|Check session| Proxy[oauth2-proxy]
+    Proxy -->|OIDC with verified email and PKCE| Cognito[Invite-only Cognito user pool]
+    Caddy -->|Authenticated pages| UI[Next.js]
+    Caddy -->|Verified subject and email| API[Go gateway]
+    Caddy -->|Authenticated traces| OTLP[OTel Collector]
+    API --> Services[Internal services and databases]
+```
 
-From the repository root, use Bash, Git, Terraform 1.5+, OpenSSH, GNU tar,
-curl and your configured AWS profile. The profile needs EC2 describe, launch,
-tag, key pair, security group, Elastic IP and cleanup permissions. This path
-uploads the working copies of Git-tracked runtime files over SSH.
+The web app, API and browser trace endpoint share a sign-in gate. Only Caddy
+publishes container ports. HTTP redirects to HTTPS. The default address is the
+Elastic IP with a short-lived Let's Encrypt certificate that Caddy renews.
+Leave TCP 80 and 443 reachable for public certificate validation. A domain
+and Route 53 are optional. To use an existing domain, point its A record at
+the Elastic IP and set `app_hostname` in `terraform.tfvars` before applying.
+
+An invited user lands on Home with a personal app profile linked to their
+Cognito identity. Profile displays their verified sign-in email. Only the
+configured test administrator sees **Test profiles** under **Profile**, where
+they can open Alex Morgan or Blair Chen and then return to their own profile.
+The two seeded profiles retain their test data. The local Compose profile
+picker is still available for development with synthetic data.
+
+### Deploy and invite the first user
+
+Use Bash, Git, Terraform 1.5+, AWS CLI, OpenSSH, GNU tar and curl. The
+default region is us-east-1. The deployment uses a default VPC and public
+subnet, one Ubuntu 24.04 t3.large, a 40 GiB encrypted root disk, an Elastic
+IP, an EC2 key pair and a security group. Retain existing EC2 deployment
+permissions. An IAM administrator can add the [Cognito policy](deploy/terraform/cognito-iam.json)
+to a dedicated Cognito manager in the same AWS account. Review the region and tag permissions first.
+The policy grants management of pools tagged `Project=coinleaf` and allows
+setting this tag. Use a dedicated demo account or narrow permissions to the
+specific pool after creation.
 
 ```bash
 cd deploy/terraform
 export PATH="$PWD/.terraform/bin:$PATH"
 export AWS_PROFILE=default
 ./prepare.sh
+# For a separate Cognito manager, configure this profile once.
+aws configure --profile demo-cognito
+# Set cognito_profile = "demo-cognito" in terraform.tfvars
+${EDITOR:-nano} terraform.tfvars
+umask 077
 terraform init
 terraform plan
 terraform apply
 terraform output -raw web_url
 ```
 
-The preparation script creates a private deployment key in `.ssh/` and writes
-your current IPv4 address to `terraform.tfvars` for SSH. Review the file before
-applying. Update `ssh_cidr` if your IP changes. Optional settings include
-`region = "us-east-1"`, `instance_type = "t3.large"` and `web_cidr = "0.0.0.0/0"`.
-The default URL serves HTTP publicly. Anyone with access can modify the mock
-data. Use synthetic data or restrict `web_cidr` to your IPv4 address with /32.
+Keep the default profile for EC2. Terraform uses the named profile for the
+pool, domain and client, and checks that both profiles use the same AWS account.
+The invitation script reads the profile from the last applied Terraform outputs.
+If one identity manages everything, skip the named profile setup and omit
+`cognito_profile`. Never put AWS secrets in Terraform variables.
 
-Caddy serves the UI, API and browser traces on port 80. Terraform waits for
-the UI and `/api/users` to respond through Caddy. Allow several minutes for
-the first build. The installer reads optional Elastic settings from the
-repository root `.env` and sends them over SSH. Set `ELASTIC_OTLP_ENDPOINT`
-and `ELASTIC_OTLP_API_KEY` for Elastic Cloud export. Without them the collector
-logs locally. Keep the local Terraform state and deployment key private.
+Keep the SSH key, state, backups and saved plans private. Terraform state
+includes the Cognito client secret.
+The preparation script creates a deployment key and writes your current
+IPv4 address to `terraform.tfvars` for SSH if the file is absent. Update
+`ssh_cidr` when your IP changes. During upgrades check that Terraform keeps
+the existing EC2 instance and disk. The release resource itself is replaceable.
 
-Run `terraform apply` again to publish tracked app changes. For changes only
-to `.env`, run `terraform apply -replace=terraform_data.release`. To inspect
-startup, use the following from `deploy/terraform`.
+After a successful apply, run the following in the same terminal.
+
+```bash
+read -rp 'Approved email: ' email
+./access.sh invite "$email"
+```
+
+Cognito emails a temporary password directly to the approved address. Open
+the link in the invitation, select **Sign in**, then enter the invited email
+and temporary password. Choose a permanent password within seven days to
+open your personal Home. Public sign-up is disabled. Use
+`./access.sh resend "$email"` to replace an expired invitation. Once the
+account is activated, **Forgot your password?** on the Cognito sign-in screen
+sends a reset code to the verified email.
+
+### Manage access and verify deployment
+
+Create a user in the existing invite-only Cognito pool to grant app access.
+Use `./access.sh invite "$email"` or create the user in the Cognito console
+with a real email address and complete the verified-email onboarding. After
+the initial deployment, inviting users takes effect through Cognito without a
+release. To revoke access, disable the user in Cognito or run
+`./access.sh revoke "$email"`. An existing proxy session can stay active for
+up to 30 minutes after disablement. To invalidate all app sessions sooner,
+publish a new release to rotate the cookie key. **Log out** clears the browser
+and Cognito hosted login sessions for the current user.
 
 ```bash
 url=$(terraform output -raw web_url)
+curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "$url/" # 302 to /sign-in
+curl -fsS -o /dev/null "$url/sign-in"                           # 200
+curl -sS -o /dev/null -w '%{http_code}\n' "$url/oauth2/start"    # 302 to Cognito
+curl -sS -o /dev/null -w '%{http_code}\n' "$url/api/users"       # 401
 ssh -i .ssh/coinleaf -o "UserKnownHostsFile=.ssh/$(terraform output -raw instance_id)" \
-  "ubuntu@${url#http://}" 'sudo journalctl -u coinleaf -n 50 --no-pager'
+  "ubuntu@${url#https://}" 'sudo journalctl -u coinleaf -n 50 --no-pager'
 ```
 
-Run `terraform destroy` to terminate the instance and release its address.
-Destruction or replacement deletes the root disk, including Compose volumes
-and database records. Back up any data you need first.
+Set `COINLEAF_ADMIN_EMAIL` in the private repository-root `.env` to the
+designated administrator's exact sign-in address. The account still needs an
+active Cognito identity and a verified email. An empty setting disables test
+profile access. Keep the address out of tracked files.
 
-### Alternative AWS CLI deployment
+Apply again for tracked app changes. For changes only to the repository
+root `.env`, use `terraform apply -replace=terraform_data.release`. Set
+`ELASTIC_OTLP_ENDPOINT` and `ELASTIC_OTLP_API_KEY` there to export telemetry.
+Without them the collector logs locally. Terraform suppresses deployment
+logs containing sensitive settings. Check the host journal if startup fails.
 
-The repository includes [`deploy/ec2-deploy.sh`](deploy/ec2-deploy.sh), which
-creates or updates one Amazon Linux 2023 EC2 instance, installs Docker Compose,
-uploads the runtime environment, and starts the existing stack with a Caddy
-reverse proxy. The public web app is served on port 80. Internal
-service, database, Kafka, Elasticsearch, Kibana, and OTLP ports remain behind
-the instance security group.
+### Redeploy an existing EC2 instance
 
-The script uses the default VPC and subnet in the selected region. It opens SSH
-only to `SSH_CIDR` and opens HTTP/HTTPS to the internet. The default instance
-type is `t3.large`, which can be changed for the workload. The script does not
-create an Elastic IP, so associate one if the public address must survive an
-instance replacement.
+1. Check out the release commit in a clean checkout. Use the existing Terraform
+   state, `terraform.tfvars`, `.ssh/` deployment key and known-hosts files,
+   and repository-root `.env`. Keep these files private.
+   If moving them from another checkout, use a single active copy of state
+   after the move. Confirm the existing instance ID and URL are present before
+   planning. Keep the same deployment and optional Cognito AWS profiles.
+2. Review the AWS permissions in
+   [the Cognito IAM policy](deploy/terraform/cognito-iam.json) before applying.
+   An existing dedicated Cognito deployer needs the updated permissions for
+   branding. If an operator previously configured branding outside Terraform,
+   review and back it up before adopting the release's client-specific style.
+3. For the profile follow-up, set `COINLEAF_ADMIN_EMAIL` in the private root
+   `.env`. The Users service adds the account identity columns and unique index
+   at startup on the existing PostgreSQL volume. Back up that volume before the
+   upgrade.
+4. When moving from the older file-based release, review the pool's enabled
+   accounts before publishing. Confirm that each existing account with a
+   verified email should have access. Use the **Users** tab to disable
+   identified dummy accounts if appropriate. Preserve the pool and seeded
+   demo data.
 
-The AWS identity running the script needs permission to read the Amazon Linux
-AMI parameter and describe VPCs, subnets, security groups, and instances. A new
-deployment also needs permission to create a security group, authorize its
-ingress rules, and launch and tag an instance.
-
-Push the branch or tag you want to deploy, then run the script from the
-repository checkout:
+From the clean release checkout, run the following with the AWS profile that
+owns the existing EC2 deployment. Update `ssh_cidr` in `terraform.tfvars` if the
+operator's public IP has changed.
 
 ```bash
-AWS_REGION=us-east-1 \
-KEY_NAME=your-ec2-key \
-SSH_KEY_PATH=~/.ssh/your-ec2-key.pem \
-SSH_CIDR=203.0.113.10/32 \
-DEPLOY_REF=main \
-./deploy/ec2-deploy.sh
+cd deploy/terraform
+umask 077
+export PATH="$PWD/.terraform/bin:$PATH"
+export AWS_PROFILE=default
+terraform init
+terraform output -raw instance_id
+terraform output -raw web_url
+terraform plan -out=coinleaf-auth.tfplan
+terraform show coinleaf-auth.tfplan
 ```
 
-Set `DEPLOY_ENV_FILE` to a deployment `.env` file when using Elastic Cloud
-endpoints and API keys. The file is copied to `/opt/finance-app/.env` on the
-instance, so keep it out of Git. To redeploy an existing host, provide its
-instance ID:
+Confirm the plan keeps the EC2 instance, root disk, Elastic IP, Cognito pool and
+app client. Terraform may replace `terraform_data.release` as part of
+publishing the new build. Apply the reviewed plan and run the HTTPS checks
+above.
 
 ```bash
-INSTANCE_ID=i-0123456789abcdef0 \
-AWS_REGION=us-east-1 KEY_NAME=your-ec2-key \
-SSH_KEY_PATH=~/.ssh/your-ec2-key.pem \
-DEPLOY_REF=main ./deploy/ec2-deploy.sh
+terraform apply coinleaf-auth.tfplan
+terraform output -raw web_url
 ```
 
-The script prints the web URL and SSH command after the Compose health checks
-are running. The initial endpoint is HTTP by public IP. For automatic HTTPS,
-set a DNS name to the instance or an Elastic IP, update `deploy/Caddyfile`
-with that hostname, and expose port 443 in `deploy/docker-compose.ec2.yml`
-before redeploying.
+Complete the browser checks using approved mailboxes. Verify the invitation,
+first-time password setup, repeat sign-in, password reset, sign-out and
+rejection of a disabled user. Verify a regular account opens Home and cannot
+switch to Alex or Blair. Verify the designated administrator opens their own
+Home first, sees **Test profiles** in **Profile**, and can return from either
+test profile. Every publish rotates the proxy cookie key, so participants
+sign in again.
+
+After personal profiles have been created, roll back publicly only to a release
+with the same profile access checks. If emergency recovery requires the older
+shared-demo gateway, close public app and API ingress for the recovery window
+before publishing it. Use the same state when redeploying, then rerun the
+HTTPS and sign-in checks. A rollback to the older file-based release would
+also require reconstructing its operator-managed list.
+
+From the repository root, run `bash tests/test-cognito-access.sh` for the
+mocked invitation tests and `bash tests/ec2_auth.sh` for the local Docker
+gateway checks. Neither test sends invitations or requires AWS credentials.
+
+`terraform destroy` removes the pool, EC2 host, application databases and
+Elastic IP. Back up anything you need before destroying or replacing them.
 
 ### Transaction integration and load tests
 
@@ -512,4 +588,33 @@ docker compose exec money-db psql -U money -d money -c 'SELECT id, description, 
 
 ## Deliberate demo boundaries
 
-This is a simulation, not a production ledger. It has no authentication, authorization, idempotency key, pagination, data retention policy, migration runner, or distributed transaction/outbox. Those are good follow-up additions once the APM data flow is verified. The code avoids putting user emails, transaction descriptions, amounts, or SQL statements in span attributes, so extending it does not accidentally make sensitive business data a default APM dimension.
+Use synthetic financial data in the simulation. Cognito and the EC2 gateway control access to personal profiles, and the Money service applies shared-space membership rules. The simulation has no data retention policy or centralized migration runner. The code keeps user emails, transaction descriptions, amounts, and SQL statements out of span attributes.
+
+### Local Docker container metrics
+
+For local Docker metrics, use the standalone OpenTelemetry receiver and the
+managed OTLP endpoint configured in the root `.env`. This path collects
+Docker stats and sends them to Elastic. The optional Fleet agent can remain
+stopped when using this path to avoid duplicate collection.
+
+```bash
+docker --context default compose --profile fleet stop elastic-agent
+docker --context default compose -f docker-compose.yml -f deploy/docker-metrics.yml \
+  --profile docker-metrics up -d --no-deps docker-metrics
+docker --context default compose -f docker-compose.yml -f deploy/docker-metrics.yml \
+  --profile docker-metrics logs -f docker-metrics
+```
+
+Set `ELASTIC_OTLP_ENDPOINT` and `ELASTIC_OTLP_API_KEY` in the ignored
+`.env` file. The key needs managed OTLP write access. Check
+`metrics-*.otel-*` for documents with `resource.attributes.container.id`.
+Elastic's Docker OpenTelemetry Assets dashboards display these metrics.
+The collector needs access to the Docker socket, which grants powerful
+access to the host even when mounted read only.
+
+To stop the local metrics collector, run the following.
+
+```bash
+docker --context default compose -f docker-compose.yml -f deploy/docker-metrics.yml \
+  --profile docker-metrics stop docker-metrics
+```

@@ -1,0 +1,20 @@
+collectors:
+  daemon:
+    tolerations:
+      - operator: Exists
+    config:
+      receivers:
+        filelog:
+          operators:
+            - id: container-parser
+              type: container
+            - type: json_parser
+              if: 'resource["k8s.container.name"] == "payments" or resource["k8s.container.name"] == "mock-stripe"'
+              severity:
+                parse_from: attributes.level
+            - type: trace_parser
+              if: 'attributes.trace_id != nil and attributes.span_id != nil'
+              trace_id:
+                parse_from: attributes.trace_id
+              span_id:
+                parse_from: attributes.span_id
