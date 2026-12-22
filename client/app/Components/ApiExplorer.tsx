@@ -35,7 +35,7 @@ export default function ApiExplorer({ userId }: { userId: string }) {
     setRunning(true);
     setResult('Sending request…');
     try {
-      const response = await tracedFetch(path, { method, body: method === 'POST' || method === 'PATCH' ? body || undefined : undefined }, `ui.api_explorer.${method.toLowerCase()}`);
+      const response = await tracedFetch(path, { method, headers: { 'X-Demo-User-ID': userId }, body: method === 'POST' || method === 'PATCH' ? body || undefined : undefined }, `ui.api_explorer.${method.toLowerCase()}`);
       const raw = await response.text();
       let formatted = raw || '(empty response)';
       try { formatted = JSON.stringify(JSON.parse(raw), null, 2); } catch { /* Preserve non-JSON responses. */ }

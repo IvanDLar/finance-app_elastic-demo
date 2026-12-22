@@ -2,17 +2,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 umask 077
-# Validate and snapshot admission rules before contacting the instance.
+# Prepare a private release archive before contacting the instance.
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/deploy"
-: "${APP_HOST:?}" "${COGNITO_HOST:?}" "${COGNITO_LOGOUT_URL_ENCODED:?}" "${ALLOWLIST_SHA256:?}"
+: "${APP_HOST:?}" "${COGNITO_HOST:?}" "${COGNITO_LOGOUT_URL_ENCODED:?}"
 : "${OAUTH2_PROXY_OIDC_ISSUER_URL:?}" "${OAUTH2_PROXY_CLIENT_ID:?}" "${OAUTH2_PROXY_CLIENT_SECRET:?}"
-cp deploy/terraform/{allowed-emails.txt,access.sh} "$stage/"
-[[ $(sha256sum "$stage/allowed-emails.txt" | cut -d' ' -f1) == "$ALLOWLIST_SHA256" ]] ||
-  { echo 'Allowlist changed since plan. Re-plan first.' >&2; exit 1; }
-bash "$stage/access.sh" render > "$stage/deploy/allowed-emails.txt"
-rm "$stage/allowed-emails.txt" "$stage/access.sh"
 ssh_dir=deploy/terraform/.ssh
 remote=(ssh -i "$ssh_dir/coinleaf" -o IdentitiesOnly=yes -o BatchMode=yes
   -o ConnectTimeout=6 -o StrictHostKeyChecking=accept-new
@@ -29,13 +24,11 @@ done
 
 # Send only tracked runtime files, including local edits, and selected settings.
 git ls-files -z -- client services db observability docker-compose.yml \
-  deploy/Caddyfile deploy/docker-compose.ec2.yml |
+  deploy/Caddyfile deploy/docker-compose.ec2.yml deploy/auth |
   tar -cf - --null -T - | tar -xf - -C "$stage"
-# Include the Docker receiver configuration even before the first Git commit.
-cp observability/docker-metrics.yml "$stage/observability/docker-metrics.yml"
 cp deploy/terraform/install.sh "$stage/"
 if [[ -f .env ]]; then
-  awk '/^(ELASTIC_VERSION|ELASTIC_OTLP_ENDPOINT|ELASTIC_OTLP_API_KEY|ELASTICSEARCH_URL|ELASTICSEARCH_API_KEY|ANALYTICS_SERVERLESS)=/' .env > "$stage/.env"
+  awk '/^(ELASTIC_OTLP_ENDPOINT|ELASTIC_OTLP_API_KEY|ELASTICSEARCH_URL|ELASTICSEARCH_API_KEY|ANALYTICS_SERVERLESS|COINLEAF_ADMIN_EMAIL)=/' .env > "$stage/.env"
 fi
 cat >> "$stage/.env" <<SETTINGS
 NEXT_PUBLIC_API_BASE_URL=/api

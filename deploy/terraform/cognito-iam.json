@@ -25,6 +25,8 @@
         "cognito-idp:GetUserPoolMfaConfig",
         "cognito-idp:SetUserPoolMfaConfig",
         "cognito-idp:ListTagsForResource",
+        "cognito-idp:GetUICustomization",
+        "cognito-idp:SetUICustomization",
         "cognito-idp:CreateUserPoolDomain",
         "cognito-idp:UpdateUserPoolDomain",
         "cognito-idp:DeleteUserPoolDomain",

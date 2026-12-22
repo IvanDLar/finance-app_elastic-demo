@@ -1,0 +1,74 @@
+:root {
+  color-scheme: light;
+  font-family: Nunito, system-ui, sans-serif;
+  color: #030a05;
+  background: #f7f4ff;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  display: grid;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0;
+  padding: 1rem;
+  place-items: center;
+}
+
+.auth-card {
+  width: min(100%, 28rem);
+  padding: clamp(1.5rem, 5vw, 2.5rem);
+  border: 1px solid #e7dfff;
+  border-radius: 25px;
+  background: #fff;
+  box-shadow: 0 8px 24px #38206b14;
+}
+
+.brand-logo {
+  display: block;
+  width: 10rem;
+  height: 3.5rem;
+  margin: 0 0 1.5rem;
+  object-fit: contain;
+  object-position: left center;
+}
+
+h1 {
+  margin: 0 0 .75rem;
+  font-size: clamp(1.75rem, 5vw, 2.5rem);
+  line-height: 1.15;
+}
+
+p {
+  line-height: 1.5;
+}
+
+.primary-action {
+  display: block;
+  margin: 1.5rem 0 0;
+  padding: .8rem 1rem;
+  border-radius: 9px;
+  background: #5d24e1;
+  color: #fff;
+  text-align: center;
+  text-decoration: none;
+  font-weight: 700;
+}
+
+.primary-action:hover {
+  background: #4e13bb;
+}
+
+.primary-action:focus-visible {
+  outline: 3px solid #5d24e1;
+  outline-offset: 3px;
+}
+
+.help-text {
+  margin: 1rem 0 0;
+  color: #555b56;
+  font-size: .9rem;
+}

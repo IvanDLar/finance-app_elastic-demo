@@ -65,10 +65,11 @@ type premium struct {
 	Currency        string     `json:"currency"`
 }
 type app struct {
-	db          *sql.DB
-	tel         *telemetry.Service
-	client      *http.Client
-	providerURL string
+	rehearsalOnly bool
+	db            *sql.DB
+	tel           *telemetry.Service
+	client        *http.Client
+	providerURL   string
 }
 
 func env(key, fallback string) string {
@@ -85,6 +86,11 @@ func main() {
 		panic("telemetry initialization failed")
 	}
 	defer tel.Shutdown(context.Background())
+	if os.Getenv("PAYMENTS_REHEARSAL_ONLY") == "true" {
+		a := &app{rehearsalOnly: true, tel: tel, client: tel.Client(), providerURL: env("MOCK_PROVIDER_URL", "http://mock-stripe:8084/mock-stripe")}
+		a.consumeRehearsal(ctx)
+		return
+	}
 	databaseURL := env("DATABASE_URL", "postgres://payments:payments@payments-db:5432/payments?sslmode=disable")
 	tel.ConfigurePostgres(databaseURL)
 	db, err := sql.Open("postgres", databaseURL)

@@ -31,11 +31,11 @@ func (c *MoneyController) List(ctx context.Context, userID string) ([]transactio
 }
 
 // Get validates an ID and returns a single transaction.
-func (c *MoneyController) Get(ctx context.Context, id string) (transaction, error) {
+func (c *MoneyController) Get(ctx context.Context, id string, owner uuid.NullUUID) (transaction, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return transaction{}, ErrInvalidTransactionID
 	}
-	return c.gateway.lookupTransaction(ctx, id)
+	return c.gateway.lookupTransaction(ctx, id, owner)
 }
 
 // Create validates input and persists a new transaction entity.
@@ -55,24 +55,24 @@ func payeeValue(payee *string) string {
 }
 
 // Update validates input and replaces an existing transaction.
-func (c *MoneyController) Update(ctx context.Context, id string, input transactionInput) (transaction, error) {
+func (c *MoneyController) Update(ctx context.Context, id string, input transactionInput, owner uuid.NullUUID) (transaction, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return transaction{}, ErrInvalidTransactionID
 	}
 	if err := validateTransaction(&input); err != nil {
 		return transaction{}, err
 	}
-	return c.gateway.replaceTransaction(ctx, id, input)
+	return c.gateway.replaceTransaction(ctx, id, input, owner)
 }
 
 // Delete validates an ID and removes the corresponding transaction.
-func (c *MoneyController) Delete(ctx context.Context, id string) error {
+func (c *MoneyController) Delete(ctx context.Context, id string, owner uuid.NullUUID) error {
 	if _, err := uuid.Parse(id); err != nil {
 		return ErrInvalidTransactionID
 	}
 	ctx, span := c.gateway.dbSpan(ctx, "DELETE transaction")
 	defer span.End()
-	result, err := c.gateway.db.ExecContext(ctx, `DELETE FROM transactions WHERE id = $1`, id)
+	result, err := c.gateway.db.ExecContext(ctx, `DELETE FROM transactions WHERE id = $1 AND ($2::uuid IS NULL OR user_id = $2)`, id, owner)
 	if err != nil {
 		c.gateway.tel.Fail(ctx, span, "delete transaction database row failed", err)
 		return err

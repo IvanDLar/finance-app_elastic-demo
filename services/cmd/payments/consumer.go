@@ -70,8 +70,12 @@ func (a *app) consumePayments(ctx context.Context, broker, topic string) {
 		}
 		parent := otel.GetTextMapPropagator().Extract(ctx, carrier)
 		processCtx, span := a.tel.StartKafkaConsumerSpan(parent, msg.Topic, broker, group, msg.Partition, msg.Offset)
+		processed := a.handleCheckoutRehearsal(processCtx, msg)
 		for ctx.Err() == nil {
-			if a.processMessage(processCtx, msg.Value) == nil {
+			if !processed {
+				processed = a.processMessage(processCtx, msg.Value) == nil
+			}
+			if processed {
 				if reader.CommitMessages(ctx, msg) == nil {
 					break
 				}

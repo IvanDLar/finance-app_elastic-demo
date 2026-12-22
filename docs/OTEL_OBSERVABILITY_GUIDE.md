@@ -1,3 +1,5 @@
+> This guide contains historical local Elastic stack examples. The current Compose stack exports to Elastic Cloud managed OTLP. Use the README for deployment.
+
 # OpenTelemetry follow-along guide
 
 > The Collector now exports to Elastic Cloud's managed OTLP endpoint using the
@@ -660,3 +662,73 @@ them; those values are not telemetry. The local Kafka broker is intended for a
 trusted development network. These tracing attributes do not measure Kafka
 consumer lag: that requires broker/consumer metrics or Kafka's command-line
 consumer-group tools.
+
+## EC2 container infrastructure
+
+The Docker Stats collector sends per-container metrics to
+`metrics-dockerstatsreceiver.otel-*`. The Go services include the same full
+`container.id` on their OpenTelemetry traces and metrics. In Applications,
+select the `ec2` environment and open a service’s **Infrastructure →
+Containers** tab. Use **Compare metrics in Discover** to inspect container
+metrics. Browser spans come from the browser and have no Docker container
+ID. The Next.js container, Kafka, and databases still have Docker Stats
+metrics and can be found directly in Metrics in Discover by container name.
+
+## Checkout availability rehearsal
+
+Sign in to Coinleaf on EC2 and open **Store → Checkout availability demo**.
+The mode is shared across signed-in sessions. **Healthy traffic** sends up to
+five synthetic checkouts per second for 75 minutes. **Gradual degradation**
+runs for 15 minutes and targets 0.20%, 0.40%, then 0.80% failures in five-minute
+stages, with an immediate failure on the first synthetic checkout.
+**Severe degradation (up to 40%)** ramps from 0% to 40% over five minutes,
+holds there for five minutes, then stops. Choose **Healthy traffic** to
+demonstrate recovery or **Stopped** to end either run early.
+Restarting external-communications resets the mode.
+
+Every probe goes through the existing `payments.enqueue` producer in
+external-communications, the `payment-requests` Kafka topic, and the
+`payments.process` consumer in Payments. The synthetic checkout sends the
+valid two-letter billing country `US`. During degradation, selected probes
+exercise a faulty mapping that expands it to `USA`. The Payments entity
+accepts supported two-letter country codes, so the mapping fails before
+`POST /mock-stripe`. Healthy probes map successfully and call the provider.
+Payments acknowledges the synthetic outcomes without writing checkout
+results, orders, or subscriptions. Ordinary checkout messages continue
+through the existing order flow.
+
+### Measure the incident in Elastic
+
+Use the Payments completion logs in Discover. For managed OTLP, start with
+`logs-coinleaf.payments.otel-*` and confirm the field names before saving an
+occurrence-based Custom query SLO.
+
+- **Query filter** `service.name: "payments" and attributes.operation: "payments.checkout.rehearsal"`
+- **Error logs** Add `and log.level: "ERROR"` to the query filter.
+- **Total query** `attributes.outcome: *`
+- **Good query** `attributes.outcome: "success"`
+
+This measures successful **consumed rehearsal probes**. Track Kafka publish
+errors or missing completion volume separately to detect failures before
+consumption. For the rehearsal, configure a **99.99%** rolling 30-day
+objective and a **2× burn rate** rule with a one-hour long lookback and a
+five-minute short lookback. Alert timing depends on the observed traffic
+and ingest delay. [Elastic SLO setup](https://www.elastic.co/docs/solutions/observability/incident-management/create-an-slo) · [Burn rate rules](https://www.elastic.co/docs/solutions/observability/incident-management/create-an-slo-burn-rate-rule)
+
+In APM, open **payments** and select the `payments.process` transaction to
+follow its failed transaction rate. Select **Request** as the transaction
+type for new traces. Payments assigns the Elastic request category to Kafka
+checkout processing so it contributes to the service inventory rate. The
+spans retain their Kafka consumer kind and messaging attributes. The
+inventory rate also includes other Payments requests, so use
+`payments.process` to isolate the rehearsal ramp.
+Open a failed trace and follow it from
+`payments.enqueue` to `payments.process`. The Payments transaction shows
+`error.type: billing_country_mapping_error`. Its child
+`payments.map_request` span shows `US` as the input and `USA` as the mapped
+value and records an exception with its Go stack. The correlated Payments
+error log carries the same stack in `attributes.exception.stacktrace`.
+A healthy trace continues past mapping to Mock Stripe. In Discover,
+add `and attributes.reason: "billing_country_mapping_error"` to the Payments
+query to isolate the injected failures. Switch back to **Healthy traffic** and
+verify fresh successful completion records.

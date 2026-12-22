@@ -1,0 +1,154 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka
+spec:
+  selector:
+    app: kafka
+  ports:
+    - {name: kafka, port: 9092}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kafka
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: kafka
+  template:
+    metadata:
+      labels:
+        app: kafka
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: kafka
+          image: apache/kafka:3.9.1
+          ports:
+            - {containerPort: 9092}
+          env:
+            - {name: KAFKA_NODE_ID, value: "1"}
+            - {name: KAFKA_PROCESS_ROLES, value: "broker,controller"}
+            - {name: KAFKA_LISTENERS, value: "PLAINTEXT://:9092,CONTROLLER://:9093"}
+            - {name: KAFKA_ADVERTISED_LISTENERS, value: "PLAINTEXT://kafka.coinleaf-eks-demo.svc.cluster.local:9092"}
+            - {name: KAFKA_CONTROLLER_LISTENER_NAMES, value: "CONTROLLER"}
+            - {name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP, value: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT"}
+            - {name: KAFKA_CONTROLLER_QUORUM_VOTERS, value: "1@localhost:9093"}
+            - {name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR, value: "1"}
+            - {name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR, value: "1"}
+            - {name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR, value: "1"}
+            - {name: KAFKA_AUTO_CREATE_TOPICS_ENABLE, value: "false"}
+            - {name: KAFKA_HEAP_OPTS, value: "-Xms256m -Xmx512m"}
+            - {name: KAFKA_LOG_DIRS, value: /tmp/coinleaf-kafka}
+          readinessProbe:
+            tcpSocket: {port: 9092}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 300m, memory: 650Mi}
+            limits: {memory: 1Gi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mock-stripe
+spec:
+  selector:
+    app: mock-stripe
+  ports:
+    - {name: http, port: 8084}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mock-stripe
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mock-stripe
+  template:
+    metadata:
+      labels:
+        app: mock-stripe
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: mock-stripe
+          image: MOCK_STRIPE_IMAGE
+          env:
+            - name: NODE_IP
+              valueFrom: {fieldRef: {fieldPath: status.hostIP}}
+            - name: NODE_NAME
+              valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+            - name: POD_UID
+              valueFrom: {fieldRef: {fieldPath: metadata.uid}}
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - name: POD_NAMESPACE
+              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: "http://$(NODE_IP):4318"
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "k8s.cluster.name=coinleaf-payments-demo,k8s.pod.uid=$(POD_UID),k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),service.instance.id=$(POD_UID)"
+            - {name: DEPLOYMENT_ENVIRONMENT, value: eks-payments-demo}
+          readinessProbe:
+            httpGet: {path: /healthz, port: 8084}
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payments
+spec:
+  selector:
+    matchLabels:
+      app: payments
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app: payments
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      nodeSelector:
+        karpenter.sh/nodepool: payments-demo
+      tolerations:
+        - key: coinleaf.io/payments-demo
+          operator: Exists
+          effect: NoSchedule
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: payments
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: payments
+          image: PAYMENTS_IMAGE
+          env:
+            - {name: NODE_IP, valueFrom: {fieldRef: {fieldPath: status.hostIP}}}
+            - {name: NODE_NAME, valueFrom: {fieldRef: {fieldPath: spec.nodeName}}}
+            - {name: POD_UID, valueFrom: {fieldRef: {fieldPath: metadata.uid}}}
+            - {name: POD_NAME, valueFrom: {fieldRef: {fieldPath: metadata.name}}}
+            - {name: POD_NAMESPACE, valueFrom: {fieldRef: {fieldPath: metadata.namespace}}}
+            - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "http://$(NODE_IP):4318"}
+            - {name: OTEL_RESOURCE_ATTRIBUTES, value: "k8s.cluster.name=coinleaf-payments-demo,k8s.pod.uid=$(POD_UID),k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),service.instance.id=$(POD_UID)"}
+            - {name: DEPLOYMENT_ENVIRONMENT, value: eks-payments-demo}
+            - {name: PAYMENTS_REHEARSAL_ONLY, value: "true"}
+            - {name: KAFKA_BROKER, value: "kafka:9092"}
+            - {name: PAYMENTS_TOPIC, value: coinleaf-payments-rehearsal}
+            - {name: PAYMENTS_GROUP, value: coinleaf-rehearsal-workers}
+            - {name: REHEARSAL_PROCESS_INTERVAL, value: 350ms}
+          resources:
+            requests: {cpu: 100m, memory: 64Mi}

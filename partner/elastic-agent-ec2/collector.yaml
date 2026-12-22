@@ -1,0 +1,111 @@
+# This is a template. render-config.py replaces __PLACEHOLDERS__ at service
+# startup using installation settings, EC2 metadata, and the writer-key secret.
+# Receivers collect telemetry. They run only when included in a pipeline below.
+receivers:
+  # Applications and existing collectors can send OTLP to these listeners.
+  # Both bind to localhost by default. Containerized apps need a reachable,
+  # appropriately restricted host address supplied with --listen-address.
+  otlp:
+    protocols:
+      grpc:
+        endpoint: __GRPC_LISTEN__
+      http:
+        endpoint: __HTTP_LISTEN__
+  # Scrape the EC2 operating system every 60 seconds. CPU and memory
+  # utilization are enabled explicitly for utilization-based charts.
+  host_metrics:
+    collection_interval: 60s
+    scrapers:
+      cpu:
+        metrics:
+          system.cpu.utilization:
+            enabled: true
+      memory:
+        metrics:
+          system.memory.utilization:
+            enabled: true
+      load: {}
+      disk: {}
+      filesystem: {}
+      network: {}
+  # Read the files selected by --log-glob. Lines are sent as log bodies.
+  # Add format-specific parsers if structured fields or trace correlation
+  # are required. start_at: end skips existing lines on first discovery.
+  filelog:
+    include: __LOG_FILES__
+    start_at: end
+    include_file_path: true
+  # The renderer replaces this marker with docker_stats only when --docker
+  # is selected. Keep the marker intact for the installation script.
+  # DOCKER_RECEIVER
+processors:
+  # Limit memory pressure and allow the pipeline to apply backpressure.
+  memory_limiter:
+    check_interval: 5s
+    limit_mib: 192
+    spike_limit_mib: 48
+  # Enrich locally collected host metrics, file logs, and Docker metrics.
+  # host.id comes from EC2 IMDSv2, falling back to the hostname if unavailable.
+  # Application OTLP keeps the resource attributes supplied by its producer.
+  resource/host:
+    attributes:
+      - key: host.name
+        value: __HOST_NAME__
+        action: upsert
+      - key: host.id
+        value: __HOST_ID__
+        action: upsert
+      - key: cloud.provider
+        value: aws
+        action: upsert
+      - key: cloud.region
+        value: __REGION__
+        action: upsert
+      - key: deployment.environment.name
+        value: __ENVIRONMENT__
+        action: upsert
+  # Group records to reduce the number of outbound requests.
+  batch:
+    timeout: 5s
+exporters:
+  # Send all signals over OTLP/HTTP to the customer's Managed OTLP Direct
+  # endpoint. The renderer reads the API key from AWS Secrets Manager; the
+  # actual endpoint and Authorization value are never stored in this template.
+  otlp_http/elastic:
+    endpoint: __ENDPOINT__
+    headers:
+      Authorization: __AUTHORIZATION__
+    timeout: 30s
+    # Buffer and retry transient export failures in memory. Queued data may
+    # be lost if the Agent stops before it is sent.
+    sending_queue:
+      enabled: true
+    retry_on_failure:
+      enabled: true
+service:
+  pipelines:
+    # Each pipeline connects its receivers and processors to the exporter.
+    # OTLP signals retain their application's service and resource attributes.
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/elastic]
+    metrics/application:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/elastic]
+    # Host and file-log pipelines add the EC2 metadata defined above.
+    metrics/host:
+      receivers: [host_metrics]
+      processors: [memory_limiter, resource/host, batch]
+      exporters: [otlp_http/elastic]
+    # The renderer enables Docker metrics here only when --docker is selected.
+    # DOCKER_PIPELINE
+    logs/otlp:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/elastic]
+    logs/files:
+      receivers: [filelog]
+      processors: [memory_limiter, resource/host, batch]
+      exporters: [otlp_http/elastic]

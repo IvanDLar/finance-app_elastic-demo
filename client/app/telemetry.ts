@@ -8,7 +8,7 @@ let initialized = false;
 function initTelemetry() {
   if (initialized || typeof window === 'undefined') return;
   initialized = true;
-  const provider = new WebTracerProvider({ resource: new Resource({ 'service.name': 'client-ui', 'service.version': '0.1.0', 'deployment.environment': 'local' }) });
+  const provider = new WebTracerProvider({ resource: new Resource({ 'service.name': 'client-ui', 'service.version': '0.1.0', 'deployment.environment': process.env.NEXT_PUBLIC_DEPLOYMENT_ENVIRONMENT || 'local' }) });
   const endpoint = process.env.NEXT_PUBLIC_OTEL_TRACES_ENDPOINT;
   if (endpoint) {
     try {
@@ -39,8 +39,8 @@ export async function tracedFetch(path: string, init: RequestInit = {}, operatio
       kind: SpanKind.CLIENT,
       attributes: {
         'http.request.method': spanMethod,
-        'server.address': url.hostname,
-        'server.port': Number(url.port || (url.protocol === 'https:' ? 443 : 80)),
+        // The configured API base always routes to the external-communications gateway.
+        'peer.service': 'external-communications',
         'url.scheme': url.protocol.slice(0, -1),
       },
     }, operationContext);

@@ -8,6 +8,71 @@ type Premium = { active: boolean; expires_at?: string | null; next_billing_at?: 
 type Order = { id: string; status: string; currency: string; total_cents: number; created_at: string };
 const money = (cents: number, currency = 'USD') => new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(cents / 100);
 
+type CheckoutRehearsalMode = 'stopped' | 'healthy' | 'degrading' | 'severe_degradation';
+type CheckoutRehearsalStatus = { mode: CheckoutRehearsalMode; ends_at?: string; failure_bps: number };
+
+function CheckoutRehearsal() {
+  const [status, setStatus] = useState<CheckoutRehearsalStatus | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (saving) return;
+    const abort = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      try {
+        const result = await tracedFetch('/store/checkout/demo', { signal: abort.signal }, 'checkout.rehearsal.status');
+        if (result.ok) {
+          const data = await result.json() as CheckoutRehearsalStatus;
+          if (!abort.signal.aborted) setStatus(data);
+        } else if (!abort.signal.aborted && [401, 403, 404].includes(result.status)) {
+          setStatus(null);
+          return;
+        }
+      } catch {
+        // A temporary connection failure is retried on the next refresh.
+      }
+      if (!abort.signal.aborted) timer = setTimeout(refresh, 5000);
+    }
+    void refresh();
+    return () => {
+      abort.abort();
+      clearTimeout(timer);
+    };
+  }, [saving]);
+
+  async function changeMode(mode: CheckoutRehearsalMode) {
+    setSaving(true);
+    setError('');
+    try {
+      setStatus(await apiFetch('/store/checkout/demo', {
+        method: 'POST', body: JSON.stringify({ mode }),
+      }, 'checkout.rehearsal.change'));
+    } catch {
+      setError('Could not change the checkout rehearsal mode. Check the current mode before retrying.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!status) return null;
+  return <section className="store-notice" aria-labelledby="checkout-rehearsal-heading">
+    <strong id="checkout-rehearsal-heading">Checkout availability demo</strong>
+    <label htmlFor="checkout-rehearsal-mode">Synthetic checkout traffic</label>
+    <select id="checkout-rehearsal-mode" value={status.mode} disabled={saving}
+      onChange={event => void changeMode(event.target.value as CheckoutRehearsalMode)}>
+      <option value="stopped">Stopped</option>
+      <option value="healthy">Healthy traffic</option>
+      <option value="degrading">Gradual degradation</option>
+      <option value="severe_degradation">Severe degradation (up to 40%)</option>
+    </select>
+    <span role="status">{status.mode === 'stopped' ? 'No synthetic checkouts running.' :
+      `Target simulated failures ${(status.failure_bps / 100).toFixed(2)}%. Stops at ${new Date(status.ends_at!).toLocaleTimeString()}.`}</span>
+    {error && <span role="alert">{error}</span>}
+  </section>;
+}
+
 export default function Store({ userId }: { userId: string }) {
   const [products, setProducts] = useState<Product[]>([]);
   const [cart, setCart] = useState<Record<string, number>>({});
@@ -20,13 +85,14 @@ export default function Store({ userId }: { userId: string }) {
   const [cancelling, setCancelling] = useState(false);
   const idempotency = useRef<string | null>(null);
   const submission = useRef(false);
+  const headers = { 'X-Demo-User-ID': userId };
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true); setError(''); setCart({}); setOrder(null); idempotency.current = null;
     Promise.all([
-      apiFetch('/store/products', {}, 'store.products.list'),
-      apiFetch(`/store/premium?user_id=${encodeURIComponent(userId)}`, {}, 'store.premium.get'),
+      apiFetch('/store/products', { headers }, 'store.products.list'),
+      apiFetch(`/store/premium?user_id=${encodeURIComponent(userId)}`, { headers }, 'store.premium.get'),
     ]).then(([catalog, status]) => {
       if (!cancelled) { setProducts(catalog.products || []); setPremium(status); }
     }).catch(() => { if (!cancelled) setError('Unable to load the store. Please try again later.'); })
@@ -60,14 +126,14 @@ export default function Store({ userId }: { userId: string }) {
     }
     try {
       let response = await tracedFetch('/store/checkout', {
-        method:'POST',
+        method:'POST', headers,
         body:JSON.stringify({ user_id:userId, items, idempotency_key:idempotency.current, simulate:decline ? 'decline' : 'success' }),
       }, 'store.checkout');
       if (response.status === 202) {
         const accepted = await response.json();
         for (let attempt = 0; attempt < 30 && response.status === 202; attempt++) {
           await new Promise(resolve => setTimeout(resolve, 2000));
-          response = await tracedFetch(`/store/checkout/status?user_id=${encodeURIComponent(userId)}&idempotency_key=${encodeURIComponent(idempotency.current!)}&fingerprint=${encodeURIComponent(accepted.fingerprint)}`, {}, 'store.checkout.status');
+          response = await tracedFetch(`/store/checkout/status?user_id=${encodeURIComponent(userId)}&idempotency_key=${encodeURIComponent(idempotency.current!)}&fingerprint=${encodeURIComponent(accepted.fingerprint)}`, { headers }, 'store.checkout.status');
         }
         if (response.status === 202) throw new Error('Payment is still pending. Your cart is unchanged; retry safely to check its result.');
       }
@@ -79,7 +145,7 @@ export default function Store({ userId }: { userId: string }) {
       if (!data.order || data.order.status !== 'succeeded') throw new Error('The simulated payment was not completed. Your cart is unchanged.');
       setOrder(data.order); setCart({}); idempotency.current = null; sessionStorage.removeItem(storageKey);
       try {
-        const status = await apiFetch(`/store/premium?user_id=${encodeURIComponent(userId)}`, {}, 'store.premium.get');
+        const status = await apiFetch(`/store/premium?user_id=${encodeURIComponent(userId)}`, { headers }, 'store.premium.get');
         setPremium(status);
       } catch { setPremium(null); }
     } catch (err) { setError(err instanceof Error ? err.message : 'Checkout failed. Your cart is unchanged.'); }
@@ -89,8 +155,8 @@ export default function Store({ userId }: { userId: string }) {
   async function cancelPremium() {
     setCancelling(true); setError('');
     try {
-      await apiFetch('/store/premium/cancel', { method:'POST', body:JSON.stringify({user_id:userId}) }, 'store.premium.cancel');
-      setPremium(await apiFetch(`/store/premium?user_id=${encodeURIComponent(userId)}`, {}, 'store.premium.get'));
+      await apiFetch('/store/premium/cancel', { method:'POST', headers, body:JSON.stringify({user_id:userId}) }, 'store.premium.cancel');
+      setPremium(await apiFetch(`/store/premium?user_id=${encodeURIComponent(userId)}`, { headers }, 'store.premium.get'));
     } catch { setError('Unable to cancel the mock subscription. Please try again.'); }
     finally { setCancelling(false); }
   }
@@ -98,6 +164,7 @@ export default function Store({ userId }: { userId: string }) {
   return <main className="store-page">
     <header className="store-header"><p className="store-eyebrow">COINLEAF STORE</p><h1>More from your money</h1><p>Choose premium time or add a little extra to your demo.</p></header>
     <div className="store-notice"><strong>Simulated checkout</strong><span>Payments use a mock Stripe provider. No card details are collected and no money is charged.</span></div>
+    {process.env.NEXT_PUBLIC_COGNITO_ENABLED === 'true' && <CheckoutRehearsal />}
     {loading ? <p>Loading store…</p> : <>
       {error && <p className="store-error" role="alert">{error}</p>}
       {order && <div className="store-success" role="status"><strong>Simulated payment complete</strong><span>Order {order.id} · {money(order.total_cents, order.currency)}. No real charge was made.</span></div>}

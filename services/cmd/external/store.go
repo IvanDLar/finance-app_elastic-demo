@@ -11,9 +11,11 @@ import (
 	"time"
 
 	"github.com/example/finance-apm-demo/services/internal/httpx"
+	"github.com/example/finance-apm-demo/services/internal/paymentdemo"
 	"github.com/google/uuid"
 	"github.com/segmentio/kafka-go"
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
 )
@@ -80,25 +82,36 @@ func (a *application) storeCheckout(w http.ResponseWriter, r *http.Request) {
 	}
 	b, _ := json.Marshal(input)
 	fingerprint := sha256.Sum256(b)
-	ctx, span := a.tel.StartKafkaProducerSpan(r.Context(), a.producer.Topic, a.producer.Addr.String())
+	if err := a.publishPayment(r.Context(), input.UserID, b, ""); err != nil {
+		httpx.Error(w, http.StatusServiceUnavailable, "payment queue unavailable; retry with the same idempotency key")
+		return
+	}
+	httpx.JSON(w, http.StatusAccepted, map[string]string{"status": "pending", "idempotency_key": input.IdempotencyKey, "fingerprint": hex.EncodeToString(fingerprint[:])})
+}
+
+func (a *application) publishPayment(ctx context.Context, userID string, body []byte, rehearsal string) error {
+	ctx, span := a.tel.StartKafkaProducerSpan(ctx, a.producer.Topic, a.producer.Addr.String())
 	defer span.End()
 	carrier := propagation.MapCarrier{}
 	otel.GetTextMapPropagator().Inject(ctx, carrier)
-	headers := make([]kafka.Header, 0, 2)
+	headers := make([]kafka.Header, 0, 3)
 	for _, key := range []string{"traceparent", "tracestate"} {
 		if value := carrier.Get(key); value != "" {
 			headers = append(headers, kafka.Header{Key: key, Value: []byte(value)})
 		}
 	}
+	if rehearsal != "" {
+		span.SetAttributes(attribute.Bool("coinleaf.demo.simulated", true))
+		headers = append(headers, kafka.Header{Key: paymentdemo.Header, Value: []byte(rehearsal)})
+	}
 	publishCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if err := a.producer.WriteMessages(publishCtx, paymentMessage(input.UserID, b, headers)); err != nil {
+	err := a.producer.WriteMessages(publishCtx, paymentMessage(userID, body, headers))
+	if err != nil {
 		span.SetStatus(codes.Error, "payment queue unavailable")
 		a.tel.Log(ctx, 8, "payment queue unavailable")
-		httpx.Error(w, http.StatusServiceUnavailable, "payment queue unavailable; retry with the same idempotency key")
-		return
 	}
-	httpx.JSON(w, http.StatusAccepted, map[string]string{"status": "pending", "idempotency_key": input.IdempotencyKey, "fingerprint": hex.EncodeToString(fingerprint[:])})
+	return err
 }
 
 // A stable user key keeps that user's checkout events ordered within one partition.

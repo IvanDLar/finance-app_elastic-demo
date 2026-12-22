@@ -1,0 +1,34 @@
+flowchart LR
+    subgraph AWS["Customer AWS account"]
+        direction LR
+        ASG["Auto Scaling group<br/>EC2 launch template"]
+        SM["AWS Secrets Manager<br/>OTLP writer key"]
+        S3["Private S3 bucket<br/>versioned deployment package"]
+        ExistingWorkloads["Existing instrumented<br/>workloads"]
+        Existing["Existing customer<br/>OTLP Collector"]
+
+        subgraph EC2["Each new EC2 instance"]
+            direction TB
+            Boot["User data<br/>retrying systemd bootstrap"]
+            Java["EDOT Java agent<br/>optional startup hook"]
+            App["Instrumented applications<br/>OTLP traces, metrics, logs"]
+            Files["Configured log files"]
+            Host["Host metrics<br/>CPU, memory, disk, network"]
+            Docker["Docker metrics<br/>optional"]
+            Agent["Elastic Agent<br/>OTel Collector mode"]
+            Boot -->|"installs and configures"| Agent
+            Boot -.->|"optional installation"| Java
+            Java -.->|"attaches at JVM startup"| App
+            App -->|"OTLP HTTP or gRPC"| Agent
+            Files -->|"filelog receiver"| Agent
+            Host -->|"host metrics receiver"| Agent
+            Docker -.->|"docker_stats receiver"| Agent
+        end
+        ExistingWorkloads -->|"OTLP"| Existing
+        ASG -->|"creates instance"| Boot
+        S3 -->|"package download"| Boot
+        SM -->|"instance role reads key"| Agent
+    end
+    Existing -->|"Configured OTLP export"| Elastic
+    Agent -->|"OTLP over HTTPS<br/>traces, metrics, logs"| Elastic["Elastic Cloud<br/>Managed OTLP endpoint"]
+    Elastic --> Views["Elastic Observability<br/>services, traces, logs, dashboards"]

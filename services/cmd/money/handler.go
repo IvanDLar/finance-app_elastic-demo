@@ -8,17 +8,19 @@ import (
 
 	"github.com/example/finance-apm-demo/services/internal/httpx"
 	"github.com/example/finance-apm-demo/services/internal/telemetry"
+	"github.com/google/uuid"
 )
 
 // MoneyHandler translates HTTP requests into Money controller operations.
 type MoneyHandler struct {
-	controller *MoneyController
-	tel        *telemetry.Service
+	controller   *MoneyController
+	tel          *telemetry.Service
+	requireOwner bool
 }
 
 // NewMoneyHandler creates the HTTP boundary for Money operations.
-func NewMoneyHandler(controller *MoneyController, tel *telemetry.Service) *MoneyHandler {
-	return &MoneyHandler{controller: controller, tel: tel}
+func NewMoneyHandler(controller *MoneyController, tel *telemetry.Service, requireOwner bool) *MoneyHandler {
+	return &MoneyHandler{controller: controller, tel: tel, requireOwner: requireOwner}
 }
 
 // Health reports database readiness.
@@ -38,11 +40,31 @@ func (h *MoneyHandler) List(w http.ResponseWriter, r *http.Request) {
 	h.respond(ctx, w, result, err, http.StatusOK, "list transactions failed")
 }
 
+// personalOwner accepts the resolved actor forwarded by the private gateway.
+// Local Money callers retain the original transaction-by-ID behavior.
+func (h *MoneyHandler) personalOwner(w http.ResponseWriter, r *http.Request) (uuid.NullUUID, bool) {
+	if !h.requireOwner {
+		return uuid.NullUUID{}, true
+	}
+	values := r.Header.Values("X-Demo-User-ID")
+	if len(values) == 1 {
+		if id, err := uuid.Parse(values[0]); err == nil {
+			return uuid.NullUUID{UUID: id, Valid: true}, true
+		}
+	}
+	httpx.Error(w, http.StatusUnauthorized, "transaction owner required")
+	return uuid.NullUUID{}, false
+}
+
 // Get returns one transaction.
 func (h *MoneyHandler) Get(w http.ResponseWriter, r *http.Request) {
 	ctx, span := h.tel.StartSpan(r.Context(), "money.transaction.get")
 	defer span.End()
-	result, err := h.controller.Get(ctx, r.PathValue("id"))
+	owner, ok := h.personalOwner(w, r)
+	if !ok {
+		return
+	}
+	result, err := h.controller.Get(ctx, r.PathValue("id"), owner)
 	h.respond(ctx, w, result, err, http.StatusOK, "get transaction failed")
 }
 
@@ -63,12 +85,23 @@ func (h *MoneyHandler) Create(w http.ResponseWriter, r *http.Request) {
 func (h *MoneyHandler) Update(w http.ResponseWriter, r *http.Request) {
 	ctx, span := h.tel.StartSpan(r.Context(), "money.transaction.update")
 	defer span.End()
+	owner, ok := h.personalOwner(w, r)
+	if !ok {
+		return
+	}
 	var input transactionInput
 	if err := httpx.Decode(r, &input); err != nil {
 		httpx.Error(w, http.StatusBadRequest, "invalid JSON payload")
 		return
 	}
-	result, err := h.controller.Update(ctx, r.PathValue("id"), input)
+	if owner.Valid {
+		id, err := uuid.Parse(input.UserID)
+		if err != nil || id != owner.UUID {
+			httpx.Error(w, http.StatusForbidden, "transaction owner mismatch")
+			return
+		}
+	}
+	result, err := h.controller.Update(ctx, r.PathValue("id"), input, owner)
 	h.respond(ctx, w, result, err, http.StatusOK, "update transaction failed")
 }
 
@@ -76,7 +109,11 @@ func (h *MoneyHandler) Update(w http.ResponseWriter, r *http.Request) {
 func (h *MoneyHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	ctx, span := h.tel.StartSpan(r.Context(), "money.transaction.delete")
 	defer span.End()
-	err := h.controller.Delete(ctx, r.PathValue("id"))
+	owner, ok := h.personalOwner(w, r)
+	if !ok {
+		return
+	}
+	err := h.controller.Delete(ctx, r.PathValue("id"), owner)
 	if err == nil {
 		w.WriteHeader(http.StatusNoContent)
 		return
